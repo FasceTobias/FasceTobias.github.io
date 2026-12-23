@@ -191,7 +191,8 @@
       .x-card__foot { margin-top: auto; padding-top: 8px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
       .x-tag { display: inline-flex; align-items: center; min-height: 28px; padding: 0 12px; border-radius: var(--r-pill); border: 1px solid var(--x-line); font: 400 12px/1 var(--x-mono); color: var(--x-ink-2); }
 
-      .x-exp { max-width: 720px; margin: 0 auto; }
+      .x-exps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; max-width: 960px; margin: 0 auto; }
+      @media (max-width: 720px) { .x-exps { grid-template-columns: 1fr; } }
       .x-card > p:not(.x-mono) { font: 400 15px/1.45 var(--x-geo); color: var(--x-ink); }
       .x-gh {
         display: inline-flex; align-items: center; gap: 8px; min-height: var(--tap); padding: 0 18px; border-radius: var(--r-pill);
@@ -553,19 +554,29 @@
             <p class="x-mono">Experience</p>
             <h2>Studio work</h2>
           </div>
-          <article class="x-card x-glass x-exp">
-            <span class="x-mono">Builder &amp; scripter (contributor)</span>
-            <h3>AFK Studios</h3>
-            <p>Roblox community</p>
-            <ul>
-              <li>Contributed to games that peaked at 100 concurrent players</li>
-              <li>Worked on a Colombian game with 600K+ visits</li>
-              <li>Models are published inside the studio's groups</li>
-            </ul>
-            <div class="x-card__foot">
-              <a class="x-gh x-glass" href="https://www.roblox.com/es/communities/5295712/AFK-Studios#!/about" target="_blank" rel="noopener">View studio ↗</a>
-            </div>
-          </article>
+          <div class="x-exps">
+            <article class="x-card x-glass">
+              <span class="x-mono">Builder</span>
+              <h3>AFK Studios</h3>
+              <p>Roblox community</p>
+              <ul>
+                <li>Built for games that peaked at 100 concurrent players</li>
+                <li>Models published inside the studio's groups</li>
+              </ul>
+              <div class="x-card__foot">
+                <a class="x-gh x-glass" href="https://www.roblox.com/es/communities/5295712/AFK-Studios#!/about" target="_blank" rel="noopener">View studio ↗</a>
+              </div>
+            </article>
+            <article class="x-card x-glass">
+              <span class="x-mono">Builder (contributor)</span>
+              <h3>De La Montaña Studios</h3>
+              <p>Game: “Jesús María, Sinaloa”</p>
+              <ul>
+                <li>Roleplay game set in the town of Jesús María, Sinaloa, Mexico</li>
+                <li>600K+ visits</li>
+              </ul>
+            </article>
+          </div>
         </section>
 
         <!-- SCRIPTS -->
