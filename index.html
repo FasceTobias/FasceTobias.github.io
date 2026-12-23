@@ -191,6 +191,7 @@
       .x-card__foot { margin-top: auto; padding-top: 8px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
       .x-tag { display: inline-flex; align-items: center; min-height: 28px; padding: 0 12px; border-radius: var(--r-pill); border: 1px solid var(--x-line); font: 400 12px/1 var(--x-mono); color: var(--x-ink-2); }
 
+      .x-exp { max-width: 720px; margin: 0 auto; }
       .x-card > p:not(.x-mono) { font: 400 15px/1.45 var(--x-geo); color: var(--x-ink); }
       .x-gh {
         display: inline-flex; align-items: center; gap: 8px; min-height: var(--tap); padding: 0 18px; border-radius: var(--r-pill);
@@ -404,6 +405,7 @@
         <nav class="x-pills x-glass" aria-label="Sections">
           <a href="#top" data-spy="top">Home</a>
           <a href="#builds" data-spy="builds">Builds</a>
+          <a href="#experience" data-spy="experience">Experience</a>
           <a href="#scripts" data-spy="scripts">Scripts</a>
           <a href="#interfaces" data-spy="interfaces">Interfaces</a>
           <a href="#videos" data-spy="videos">Videos</a>
@@ -543,6 +545,27 @@
               <figure class="x-shot x-shot--wide x-shot--banner"><button type="button" class="x-glass" aria-label="Open lineup of all 13 buildings larger"><span class="x-shot__frame"><img src="lowpoly_05_lineup_banner.jpg" alt="Lineup of all 13 low poly buildings" loading="lazy" width="1840" height="540" /></span></button><figcaption><b>Low Poly</b> · All 13 buildings</figcaption></figure>
             </div>
           </div>
+        </section>
+
+        <!-- EXPERIENCE -->
+        <section class="x-sec" id="experience">
+          <div class="x-title">
+            <p class="x-mono">Experience</p>
+            <h2>Studio work</h2>
+          </div>
+          <article class="x-card x-glass x-exp">
+            <span class="x-mono">Builder &amp; scripter (contributor)</span>
+            <h3>AFK Studios</h3>
+            <p>Roblox community</p>
+            <ul>
+              <li>Contributed to games that peaked at 100 concurrent players</li>
+              <li>Worked on a Colombian game with 600K+ visits</li>
+              <li>Models are published inside the studio's groups</li>
+            </ul>
+            <div class="x-card__foot">
+              <a class="x-gh x-glass" href="https://www.roblox.com/es/communities/5295712/AFK-Studios#!/about" target="_blank" rel="noopener">View studio ↗</a>
+            </div>
+          </article>
         </section>
 
         <!-- SCRIPTS -->
@@ -863,7 +886,7 @@
 
         /* scroll spy */
         var links = [].slice.call(document.querySelectorAll(".x-pills a"));
-        var targets = ["top", "builds", "videos", "scripts", "interfaces", "contact"];
+        var targets = ["top", "builds", "videos", "experience", "scripts", "interfaces", "contact"];
         function spy() {
           var line = window.innerHeight * 0.4, on = "top";
           targets.forEach(function (id) {
