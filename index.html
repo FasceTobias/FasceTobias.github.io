@@ -113,6 +113,16 @@
       .x-pitch { max-width: 400px; display: grid; gap: 6px; justify-items: start; }
       .x-pitch p { font: 500 17px/1.45 var(--x-geo); color: var(--x-ink); text-wrap: pretty; }
       .x-word i { font-style: normal; display: inline-block; }
+      /* profile card in the hero */
+      .x-prof { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 6px 14px; padding: 12px 16px 12px 12px; border-radius: var(--r-l); margin-bottom: 6px; }
+      .x-prof__av { grid-row: span 2; width: 64px; height: 64px; border-radius: 50%; background: radial-gradient(circle at 50% 35%, var(--x-navy-2), var(--x-navy)); border: 1px solid var(--x-glass-line); overflow: hidden; }
+      .x-prof__av img { width: 100%; height: 100%; object-fit: cover; display: block; }
+      .x-prof__id { display: grid; gap: 3px; min-width: 0; }
+      .x-prof__id b { font: 700 18px/1.15 var(--x-geo); letter-spacing: -0.01em; color: var(--x-ink); }
+      .x-prof .x-prof__id p { font: 400 var(--size-caption)/1.35 var(--x-mono); color: var(--x-ink-2); }
+      .x-prof .x-prof__id p.x-prof__role { font: 500 13px/1.3 var(--x-geo); color: var(--x-ink); opacity: 0.85; }
+      .x-prof__btn { grid-column: 2; justify-self: start; display: inline-flex; align-items: center; min-height: var(--tap); padding: 0 16px; border-radius: var(--r-pill); border: 1px solid var(--x-glass-line); color: var(--x-ink); text-decoration: none; font: 600 13px/1 var(--x-geo); transition: background var(--dur-quick) var(--ease-out); }
+      .x-prof__btn:hover { background: rgb(255 255 255 / 0.1); }
       .x-pills, .x-logo, .x-hire, .x-hero__chips, .x-feat, .x-pitch { transition: opacity 0.7s var(--ease-out), transform 0.7s var(--ease-out); }
       .x-pitch { transition-delay: 0.35s; }
       .x-replay {
@@ -366,6 +376,10 @@
         .x-hero__foot { flex-direction: column-reverse; align-items: stretch; gap: 14px; }
         .x-feat { width: auto; }
         .x-pitch p { font-size: 15px; }
+        .x-pitch { max-width: none; }
+        .x-prof { grid-template-columns: 1fr; justify-items: start; padding: 14px; }
+        .x-prof__av { grid-row: auto; width: 56px; height: 56px; }
+        .x-prof__btn { grid-column: auto; }
         .x-grid2, .x-cols { grid-template-columns: 1fr; }
         .x-shots {
           grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 80%; gap: 14px;
@@ -396,6 +410,12 @@
         .x-ba__label { left: 10px; top: 10px; font-size: 13px; }
         .x-hero__chips { flex-wrap: wrap; right: var(--gutter); }
       }
+      @media (max-width: 720px) {
+        /* phones: lettering and the card stack in the flow, hero grows to fit */
+        .x-hero { height: auto; max-height: none; min-height: 100vh; min-height: 100svh; display: flex; flex-direction: column; justify-content: center; padding-top: calc(var(--x-top) + 96px); box-sizing: border-box; }
+        .x-word { position: relative; z-index: 2; top: auto; left: auto; right: auto; transform: none; flex: none; }
+        .x-hero__foot { position: relative; left: auto; right: auto; bottom: auto; margin: 28px var(--gutter) var(--gutter); }
+      }
       @media (max-width: 420px) {
         .x-logo img { display: none; }
         .x-chip { padding: 0 11px; }
@@ -410,7 +430,7 @@
       <!-- TOP BAR -->
       <header class="x-top">
         <a class="x-logo" href="#top">
-          <img src="avatar_badge.png" alt="Tobías's Roblox avatar" width="30" height="30" />
+          <img src="roblox_headshot.png" alt="Tobías's Roblox avatar" width="30" height="30" />
           <b>Tobías Fasce</b>
         </a>
         <nav class="x-pills x-glass" aria-label="Sections">
@@ -479,6 +499,15 @@
             <a class="x-arrow" href="#videos" id="x-feat-link">View build →</a>
           </article>
           <div class="x-pitch">
+            <div class="x-prof x-glass">
+              <div class="x-prof__av"><img src="roblox_headshot.png" alt="Tobías's Roblox avatar" width="64" height="64" /></div>
+              <div class="x-prof__id">
+                <b>Tobías Fasce</b>
+                <p>tobi3cm · @WATSGUDWATSGUD</p>
+                <p class="x-prof__role">Roblox Builder &amp; Scripter</p>
+              </div>
+              <a class="x-prof__btn" href="https://www.roblox.com/users/465915420/profile" target="_blank" rel="noopener">View profile ↗</a>
+            </div>
             <p>Roblox builds, scripts and UI made to ship: realistic roads and cities, systems that hold up, interfaces that feel finished.</p>
             <a class="x-arrow" href="#builds">See work →</a>
           </div>
@@ -513,9 +542,11 @@
             </article>
             <article class="x-card x-glass">
               <span class="x-mono">Builder</span>
-              <h3>La Montaña Studio</h3>
+              <h3>Montana Productions</h3>
               <p>Contributed to “Jesús María, Sinaloa” · 1M+ visits</p>
-              <p>1K+ member Discord community</p>
+              <div class="x-card__foot">
+                <a class="x-gh x-glass" href="https://www.roblox.com/es/communities/33850017/Montana-Productions#!/about" target="_blank" rel="noopener">View studio ↗</a>
+              </div>
             </article>
           </div>
           <div class="x-do">
