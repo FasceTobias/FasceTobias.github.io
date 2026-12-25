@@ -2,7 +2,8 @@
 (function () {
   "use strict";
   var HQ = (window.HQ = {});
-  var KINDS = ["tarea", "drop", "molde", "tela", "diseno", "proveedor", "objetivo", "producto", "tienda_check", "meta_ads", "contenido", "consulta", "pedido", "movimiento", "impuesto"];
+  var KINDS = ["tarea", "drop", "molde", "tela", "diseno", "proveedor", "objetivo", "producto", "tienda_check", "meta_ads", "contenido", "consulta", "pedido", "movimiento", "impuesto", "evento"];
+  HQ.SAVED = "Listo, guardado";
   HQ.SIZES = ["S", "M", "L", "XL"];
   HQ.PEOPLE = ["Tobías", "Diego", "Ambos"];
 
@@ -294,7 +295,7 @@
       return false;
     });
   };
-  HQ.save = function (kind, item, msg) { return HQ.run("guardar_" + kind, item, msg || "Guardado"); };
+  HQ.save = function (kind, item, msg) { return HQ.run("guardar_" + kind, item, msg || HQ.SAVED); };
 
   /* ---------- side drawer with a field schema ---------- */
   var drawerEl = null;
@@ -318,7 +319,7 @@
       var shown = value == null ? "" : value;
       if (f.type === "date" || f.type === "datetime") shown = HQ.date(value);
       if (f.type === "money" && HQ.has(value)) shown = HQ.int(value);
-      n = el("input", { class: "x-in", id: id, type: "text", value: shown, placeholder: f.ph || (f.type === "date" ? "dd/mm/aaaa" : f.type === "datetime" ? "dd/mm/aaaa hh:mm" : f.type === "money" ? "$" : ""), inputmode: f.type === "money" || f.type === "number" ? "decimal" : null });
+      n = el("input", { class: "x-in", id: id, type: f.type === "email" ? "email" : f.type === "url" ? "url" : "text", value: shown, placeholder: f.ph || (f.type === "date" ? "dd/mm/aaaa, ej. 15/01/2027" : f.type === "datetime" ? "dd/mm/aaaa hh:mm" : f.type === "time" ? "Ej.: 15:30" : f.type === "money" ? "Ej.: 25.000" : ""), inputmode: f.type === "money" || f.type === "number" ? "decimal" : null, autocomplete: "off" });
     }
     n._f = f;
     return n;
@@ -327,65 +328,97 @@
     var f = n._f;
     if (f.type === "check") return n.checked;
     var v = n.value.trim();
+    if (f.type === "time") { if (!v) return ""; var tm = v.match(/^(\d{1,2})[:.h]?(\d{2})?$/); if (!tm || +tm[1] > 23 || +(tm[2] || 0) > 59) throw new Error("Revisá la hora de «" + f.label + "» (por ejemplo 15:30)."); return ("0" + tm[1]).slice(-2) + ":" + (tm[2] || "00"); }
     if (f.type === "date" || f.type === "datetime") { var d = HQ.parseDate(v); if (d === null) throw new Error("Revisá la fecha de «" + f.label + "» (dd/mm/aaaa)."); return d; }
     if (f.type === "money" || f.type === "number") return v === "" ? "" : HQ.num(v);
     return v;
   };
 
-  /* opts: {title, kind, item, fields, extra(node), onSave(obj)->obj, deletable} */
-  HQ.drawer = function (o) {
+  /* The drawer's shell: a title, a scrolling body and a footer. Returns {dr, body, foot}. */
+  HQ.sheet = function (title) {
     HQ.closeDrawer();
+    var body = el("div", { class: "x-dbody" });
+    var foot = el("footer");
+    var h2 = el("h2", { text: title });
+    var scrim = el("div", { class: "x-scrim", onclick: HQ.closeDrawer });
+    var dr = el("aside", { class: "x-drawer", role: "dialog", "aria-modal": "true", "aria-label": title },
+      el("header", null, h2, el("button", { type: "button", class: "x-btn x-btn--ghost x-btn--icon", "aria-label": "Cerrar", title: "Cerrar", onclick: HQ.closeDrawer }, HQ.icon("close"))),
+      body, foot);
+    document.body.appendChild(scrim);
+    document.body.appendChild(dr);
+    drawerEl = [scrim, dr];
+    document.addEventListener("keydown", esc);
+    return { dr: dr, body: body, foot: foot, title: h2 };
+  };
+  /* One labelled field: a plain-words label, a red * when required, the input and an optional hint. */
+  HQ.field = function (f, inp) {
+    var lab = el("label", { class: "x-flab", for: inp.id }, f.label, f.req ? el("span", { class: "x-req", "aria-hidden": "true", text: "*" }) : null);
+    if (f.req) inp.setAttribute("aria-required", "true");
+    if (f.type === "check") return el("div", { class: "x-field" + (f.wide ? " x-wide" : "") }, el("div", { class: "x-row" }, inp, lab), f.hint ? el("small", { class: "x-hint", text: f.hint }) : null);
+    return el("div", { class: "x-field" + (f.wide || f.type === "textarea" ? " x-wide" : "") }, lab, inp, f.hint ? el("small", { class: "x-hint", text: f.hint }) : null);
+  };
+  /* Reads every input, checking required fields first. Returns the values, or null after showing the problem in err. */
+  HQ.readAll = function (inputs, err) {
+    err.textContent = "";
+    var out = {};
+    for (var i = 0; i < inputs.length; i++) {
+      var n = inputs[i], f = n._f;
+      n.removeAttribute("aria-invalid");
+      try { out[f.k] = HQ.readInput(n); } catch (e) { err.textContent = e.message; n.setAttribute("aria-invalid", "true"); n.focus(); return null; }
+      if (f.req && (out[f.k] === "" || out[f.k] == null)) { err.textContent = "Completá «" + f.label + "»: es obligatorio."; n.setAttribute("aria-invalid", "true"); n.focus(); return null; }
+    }
+    return out;
+  };
+
+  /* opts: {title, kind, item, fields, intro, extra(node), onSave(obj)->obj, deletable, saved} */
+  HQ.drawer = function (o) {
     var item = o.item || {};
     var isNew = !item.id;
     var inputs = [];
-    var body = el("div", { class: "x-dbody" });
+    var s = HQ.sheet(o.title);
+    var body = s.body;
+    if (o.intro) body.appendChild(el("p", { class: "x-mut", text: o.intro }));
     var grid = el("div", { class: "x-fields" });
     o.fields.forEach(function (f) {
       var inp = HQ.input(f, item[f.k] != null ? item[f.k] : f.def);
       inputs.push(inp);
-      var lab = el("label", { class: "x-lab", for: inp.id, text: f.label });
-      grid.appendChild(f.type === "check"
-        ? el("div", { class: "x-field" + (f.wide ? " x-wide" : "") }, lab, el("div", { class: "x-row" }, inp, el("span", { class: "x-mut", text: f.hint || "" })))
-        : el("div", { class: "x-field" + (f.wide || f.type === "textarea" ? " x-wide" : "") }, lab, inp, f.hint ? el("small", { class: "x-mut", text: f.hint }) : null));
+      grid.appendChild(HQ.field(f, inp));
     });
     body.appendChild(grid);
+    if (o.fields.some(function (f) { return f.req; })) body.appendChild(el("p", { class: "x-reqnote" }, el("span", { class: "x-req", text: "*" }), " Obligatorio"));
     if (item.source && item.source !== "manual") body.appendChild(el("p", { class: "x-lab", text: "Origen: " + item.source }));
     if (o.extra) body.appendChild(o.extra(item));
     var err = el("p", { class: "x-red", role: "alert" });
     body.appendChild(err);
-    var saveBtn = el("button", { type: "button", class: "x-btn x-btn--white" }, HQ.icon(isNew ? "add" : "check"), isNew ? "Crear" : "Guardar");
-    var foot = el("footer", null, saveBtn, el("button", { type: "button", class: "x-btn x-btn--ghost", text: "Cancelar", onclick: HQ.closeDrawer }), el("span", { class: "x-sp" }));
+    var saveBtn = el("button", { type: "button", class: "x-btn x-btn--primary" }, HQ.icon("check"), "Guardar");
+    var foot = s.foot;
+    foot.appendChild(saveBtn);
+    foot.appendChild(el("button", { type: "button", class: "x-btn x-btn--ghost", text: "Cancelar", onclick: HQ.closeDrawer }));
+    foot.appendChild(el("span", { class: "x-sp" }));
     if (!isNew && o.deletable !== false) {
       var holder = el("span");
       var del = el("button", { type: "button", class: "x-btn x-btn--ghost" }, HQ.icon("delete"), "Borrar");
       del.addEventListener("click", function () {
         HQ.clear(holder);
         holder.appendChild(el("span", { class: "x-confirm" }, el("span", { class: "x-mut", text: "¿Seguro?" }),
-          el("button", { type: "button", class: "x-btn x-btn--sm x-btn--primary", onclick: function (e) { e.currentTarget.disabled = true; HQ.run("borrar_" + o.kind, { id: item.id }, "Borrado").then(function (ok) { if (ok) HQ.closeDrawer(); }); } }, HQ.icon("delete"), "Sí, borrar"),
+          el("button", { type: "button", class: "x-btn x-btn--sm x-btn--primary", onclick: function (e) { e.currentTarget.disabled = true; HQ.run("borrar_" + o.kind, { id: item.id }, "Listo, borrado").then(function (ok) { if (ok) HQ.closeDrawer(); }); } }, HQ.icon("delete"), "Sí, borrar"),
           el("button", { type: "button", class: "x-btn x-btn--sm x-btn--ghost", text: "Cancelar", onclick: function () { HQ.clear(holder); holder.appendChild(del); } })));
       });
       holder.appendChild(del);
       foot.appendChild(holder);
     }
     function doSave() {
-      err.textContent = "";
+      var vals = HQ.readAll(inputs, err);
+      if (!vals) return;
       var out = { id: item.id || HQ.uid(o.kind) };
-      try { inputs.forEach(function (n) { out[n._f.k] = HQ.readInput(n); }); } catch (e) { err.textContent = e.message; return; }
+      Object.keys(vals).forEach(function (k) { out[k] = vals[k]; });
       if (o.onSave) out = o.onSave(out, item) || out;
       saveBtn.disabled = true;
-      HQ.save(o.kind, out, isNew ? "Creado" : "Guardado").then(function (ok) { saveBtn.disabled = false; if (ok) HQ.closeDrawer(); });
+      HQ.save(o.kind, out).then(function (ok) { saveBtn.disabled = false; if (ok) { HQ.closeDrawer(); if (o.saved) o.saved(out); } });
     }
     saveBtn.addEventListener("click", doSave);
     body.addEventListener("keydown", function (e) { if (e.key === "Enter" && e.target.tagName === "INPUT") doSave(); });
-    var scrim = el("div", { class: "x-scrim", onclick: HQ.closeDrawer });
-    var dr = el("aside", { class: "x-drawer", role: "dialog", "aria-modal": "true", "aria-label": o.title },
-      el("header", null, el("h2", { text: o.title }), el("button", { type: "button", class: "x-btn x-btn--ghost x-btn--icon", "aria-label": "Cerrar", title: "Cerrar", onclick: HQ.closeDrawer }, HQ.icon("close"))),
-      body, foot);
-    document.body.appendChild(scrim);
-    document.body.appendChild(dr);
-    drawerEl = [scrim, dr];
-    document.addEventListener("keydown", esc);
-    var first = dr.querySelector(".x-in");
+    var first = s.dr.querySelector(".x-in");
     if (first) first.focus();
   };
 
@@ -413,10 +446,20 @@
   };
   /* Empty state: the white deimos tiger. It is cloned from the <img id="x-tiger"> in the markup, so its
      file is named statically and folds into the page (an img.src set from script would not). */
-  HQ.empty = function (text) {
+  /* Empty state: one sentence on what goes here and, when given, the button that adds the first one. */
+  HQ.empty = function (text, addLabel, addFn) {
     var src = document.getElementById("x-tiger"), art = null;
     if (src) { art = src.cloneNode(false); art.removeAttribute("id"); art.removeAttribute("hidden"); art.className = "x-empty__tiger"; art.setAttribute("alt", ""); }
-    return el("div", { class: "x-empty" }, art, el("p", { text: text }));
+    return el("div", { class: "x-empty" }, art, el("p", { text: text }), typeof addLabel === "string" && addFn ? HQ.btn(addLabel, addFn, "primary") : null);
+  };
+  /* A drop's cover photo, cloned from the hidden <img class="x-media"> that names the file in the markup. */
+  HQ.cover = function (file) {
+    if (!file) return null;
+    var src = [].filter.call(document.querySelectorAll("img.x-media"), function (i) { return i.getAttribute("data-file") === file; })[0];
+    if (!src) return null;
+    var img = src.cloneNode(false);
+    img.removeAttribute("hidden"); img.removeAttribute("data-file"); img.className = "";
+    return img;
   };
   HQ.bar = function (ratio, red) {
     var b = el("div", { class: "x-bar" + (red ? " is-red" : ""), role: "progressbar", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(Math.round(Math.min(1, ratio) * 100)) });
@@ -463,7 +506,7 @@
         card.addEventListener("keydown", function (e) { if (e.key === "Enter" && e.target === card) o.onOpen(it); });
         body.appendChild(card);
       });
-      if (!its.length) body.appendChild(el("p", { class: "x-mut", style: "font-size:12px;padding:6px 4px", text: "Arrastrá una tarjeta acá" }));
+      if (!its.length) body.appendChild(el("p", { class: "x-mut", style: "font-size:13px;padding:8px 6px", text: "Nada acá todavía. Arrastrá una tarjeta a esta columna." }));
       var col = el("div", { class: "x-col" },
         el("div", { class: "x-colhead" }, el("span", { class: "x-lab", style: "color:#fff", text: c[1] }), el("span", { class: "x-count x-tag x-tag--out", text: String(its.length) })),
         body);
@@ -476,15 +519,15 @@
         if (!it || (it[o.field] || o.cols[0][0]) === c[0]) return;
         var upd = { id: id }; upd[o.field] = c[0];
         if (o.onMove) o.onMove(upd, it, c[0]);
-        HQ.save(o.kind, upd, "Movido a " + c[1]);
+        HQ.save(o.kind, upd, "Listo, movido a " + c[1]);
       });
       if (o.quick) {
-        var qi = el("input", { class: "x-in x-in--sm", type: "text", placeholder: "+ Agregar rápido", "aria-label": "Agregar rápido en " + c[1] });
+        var qi = el("input", { class: "x-in x-in--sm", type: "text", placeholder: "Escribí y apretá Enter", "aria-label": "Agregar rápido en " + c[1] });
         qi.addEventListener("keydown", function (e) {
           if (e.key !== "Enter" || !qi.value.trim()) return;
           var it = o.quick(c[0], qi.value.trim());
           qi.disabled = true;
-          HQ.save(o.kind, it, "Creado");
+          HQ.save(o.kind, it);
         });
         col.appendChild(el("div", { class: "x-quick" }, qi));
       }

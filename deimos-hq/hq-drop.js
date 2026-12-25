@@ -7,7 +7,7 @@
   HQ.dropSheet = function (v, saved) {
     var d = JSON.parse(JSON.stringify(saved));
     d.talles = d.talles || { S: "", M: "", L: "", XL: "" };
-    d.agregados = d.agregados || []; d.packaging = d.packaging || []; d.creativo = d.creativo || [];
+    d.agregados = d.agregados || []; d.packaging = d.packaging || []; d.creativo = d.creativo || []; d.bordados = d.bordados || [];
     var dirty = el("span", { class: "x-lab", text: "" });
     function touch() { dirty.textContent = "Cambios sin guardar"; updateCost(); }
 
@@ -17,12 +17,14 @@
         try { obj[f.k] = HQ.readInput(n); n.removeAttribute("aria-invalid"); } catch (e) { n.setAttribute("aria-invalid", "true"); return; }
         touch(); if (cb) cb();
       });
-      return el("div", { class: "x-field" + (f.wide ? " x-wide" : "") }, el("label", { class: "x-lab", for: n.id, text: f.label }), n);
+      return HQ.field(f, n);
     }
     var saveBtn = HQ.btn("Guardar ficha", function () {
+      if (!String(d.nombre || "").trim()) { HQ.toast("Poné un nombre al drop antes de guardar."); return; }
       saveBtn.disabled = true;
-      HQ.save("drop", d, "Ficha guardada").then(function () { saveBtn.disabled = false; });
-    }, "primary");
+      HQ.save("drop", d).then(function () { saveBtn.disabled = false; });
+    }, "primary lg", "check");
+    HQ.topAction(saveBtn);
     function act(label, action, msg, extra, icon) {
       var b = HQ.btn(label, function () {
         b.disabled = true;
@@ -38,14 +40,17 @@
     });
 
     v.appendChild(el("div", { class: "x-row" },
-      HQ.btn("‹ Drops", function () { HQ.go("drops", null, { drop: null }); }, "ghost sm"),
+      HQ.btn("‹ Volver a Drops", function () { HQ.go("drops", null, { drop: null }); }, "ghost"),
       el("span", { class: "x-dropno", text: String(d.numero || "").padStart(2, "0") }),
-      el("div", null, el("h2", { class: "x-h2", style: "font-size:22px", text: d.nombre }), el("p", { class: "x-lab", text: [d.codigo, d.estado].filter(Boolean).join(" · ") })),
-      el("span", { style: "flex:1" }), dirty,
-      act("Generar tareas", "generar_tareas", "Tareas del drop creadas", null, "tareas"),
-      act("Crear producto en Tienda", "crear_producto", "Producto creado en Tienda", function () { return { precio: d.precio }; }, "tienda"),
-      dupBtn, saveBtn));
-    if (saved.descripcion) v.appendChild(el("p", { class: "x-mut", text: saved.descripcion }));
+      el("div", null, el("h2", { class: "x-h2", style: "font:400 24px/1.2 var(--x-title);text-transform:uppercase", text: d.nombre }),
+        el("p", { class: "x-mut", style: "margin:4px 0 0", text: [saved.producto, d.codigo].filter(Boolean).join(" · ") })),
+      el("span", { style: "flex:1" }), dirty));
+    v.appendChild(el("div", { class: "x-row" },
+      act("Generar tareas", "generar_tareas", "Listo, tareas del drop creadas", null, "tareas"),
+      act("Crear producto en Tienda", "crear_producto", "Listo, producto creado en Tienda", function () { return { precio: d.precio }; }, "tienda"),
+      dupBtn));
+    var cov = HQ.cover(saved.portada);
+    if (cov) v.appendChild(el("figure", { class: "x-cover" }, cov, el("figcaption", { text: "Diseño de referencia: frente, espalda, costado derecho y costado izquierdo" + (saved.lavado ? " · " + saved.lavado : "") })));
 
     var g = el("div", { class: "x-grid" });
     v.appendChild(g);
@@ -55,18 +60,44 @@
 
     /* Datos */
     var p1 = HQ.panel("Datos del drop");
-    var f1 = el("div", { class: "x-fields", style: "grid-template-columns:repeat(4,1fr)" });
+    var f1 = el("div", { class: "x-fields" });
     [
-      { k: "nombre", label: "Nombre", wide: true }, { k: "numero", label: "Número", type: "number" }, { k: "codigo", label: "Código de estilo" },
-      { k: "estado", label: "Estado", type: "select", opts: HQ.DROP_ST }, { k: "responsable", label: "Responsable", type: "select", opts: HQ.PEOPLE },
-      { k: "piezas", label: "Piezas planeadas", type: "number" }, { k: "meta_preventa", label: "Meta preventa", type: "number" },
-      { k: "fecha_muestra", label: "Muestra", type: "date" }, { k: "fecha_produccion", label: "Producción", type: "date" },
-      { k: "fecha_lanzamiento", label: "Lanzamiento", type: "date" }, { k: "precio", label: "Precio elegido", type: "money" },
-      { k: "colores", label: "Colores", wide: true }, { k: "descripcion", label: "Descripción", wide: true },
-      { k: "notas", label: "Notas", wide: true },
+      { k: "nombre", label: "Nombre del drop", req: true, ph: "Ej.: Drop 01" }, { k: "producto", label: "Qué prenda es", ph: "Ej.: Jort denim bordado" },
+      { k: "lavado", label: "Lavado / color", wide: true, ph: "Ej.: Azul medio lavado vintage (stone wash)" },
+      { k: "numero", label: "Número", type: "number" }, { k: "codigo", label: "Código de estilo", ph: "Ej.: DM01-J001" },
+      { k: "estado", label: "En qué etapa está", type: "select", opts: HQ.DROP_ST }, { k: "responsable", label: "Responsable", type: "select", opts: HQ.PEOPLE },
+      { k: "piezas", label: "Cuántas piezas se hacen", type: "number", ph: "Ej.: 40" }, { k: "meta_preventa", label: "Meta de preventas", type: "number", ph: "Ej.: 20" },
+      { k: "fecha_muestra", label: "Fecha de la muestra", type: "date" }, { k: "fecha_produccion", label: "Fecha de producción", type: "date" },
+      { k: "fecha_lanzamiento", label: "Fecha de lanzamiento", type: "date" }, { k: "precio", label: "Precio de venta", type: "money" },
+      { k: "descripcion", label: "Descripción", wide: true, ph: "Ej.: Jort baggy de denim, bordado antes de coser" },
+      { k: "notas", label: "Notas", wide: true, ph: "Ej.: Preventa con seña del 50%" },
     ].forEach(function (f) { f1.appendChild(fieldIn(f, d)); });
     p1.appendChild(f1);
     left.appendChild(p1);
+
+    /* Diseño de bordado: where each embroidery goes and what it shows */
+    var pb = HQ.panel("Diseño de bordado");
+    pb.appendChild(el("p", { class: "x-psub", text: "Dónde va cada bordado y qué muestra. Los cambios se guardan con «Guardar ficha»." }));
+    var bl = el("ol", { class: "x-bord" });
+    function drawBord() {
+      HQ.clear(bl);
+      if (!d.bordados.length) bl.appendChild(el("li", { style: "display:block" }, el("p", { class: "x-mut", style: "margin:0", text: "Todavía no cargaste bordados. Sumá el primero con el botón de abajo." })));
+      d.bordados.forEach(function (b, i) {
+        var li = el("li", null, el("span", { class: "x-bord__k", "aria-hidden": "true", text: String.fromCharCode(97 + i) }));
+        [{ k: "ubicacion", label: "Dónde va", ph: "Ej.: Bolsillo trasero izquierdo" }, { k: "descripcion", label: "Qué muestra", ph: "Ej.: Tigre en estanque con kois" }].forEach(function (f) {
+          var n = HQ.input({ k: "bd" + i + f.k, label: f.label, ph: f.ph }, b[f.k]);
+          n.setAttribute("aria-label", f.label + " (" + String.fromCharCode(97 + i) + ")");
+          n.addEventListener("input", function () { b[f.k] = n.value.trim(); touch(); });
+          li.appendChild(n);
+        });
+        li.appendChild(el("button", { type: "button", class: "x-btn x-btn--ghost x-btn--icon", "aria-label": "Quitar bordado " + String.fromCharCode(97 + i), title: "Quitar", onclick: function () { d.bordados.splice(i, 1); touch(); drawBord(); } }, HQ.icon("delete")));
+        bl.appendChild(li);
+      });
+    }
+    drawBord();
+    pb.appendChild(bl);
+    pb.appendChild(el("div", { class: "x-row", style: "margin-top:16px" }, HQ.btn("+ Sumar bordado", function () { d.bordados.push({ id: HQ.uid("bd"), ubicacion: "", descripcion: "" }); touch(); drawBord(); }, "sm")));
+    left.appendChild(pb);
 
     /* Talles */
     var unitsOut = el("span", { class: "x-num" });
@@ -112,9 +143,9 @@
       var box = el("div", { class: "x-stack" });
       function draw() {
         HQ.clear(box);
-        if (!d[key].length) box.appendChild(el("p", { class: "x-mut", text: "Nada cargado." }));
-        else box.appendChild(el("div", { class: "x-fields", style: "grid-template-columns:2fr 2fr 1fr 2fr 70px 40px;gap:8px" },
-          ["Ítem", "Proveedor", "Costo/u", "Nota", "Incluir", ""].map(function (h) { return el("span", { class: "x-lab", text: h }); })));
+        if (!d[key].length) box.appendChild(el("p", { class: "x-mut", text: "Todavía no hay nada cargado. Sumá el primero con el botón de abajo." }));
+        else box.appendChild(el("div", { class: "x-fields", style: "grid-template-columns:2fr 2fr 1fr 2fr 70px 40px;gap:10px" },
+          ["Qué es", "Proveedor", "Costo por unidad", "Nota", "Suma al costo", ""].map(function (h) { return el("span", { class: "x-lab", text: h }); })));
         d[key].forEach(function (a, i) {
           var row = el("div", { class: "x-fields", style: "grid-template-columns:2fr 2fr 1fr 2fr 70px 40px;gap:8px;align-items:center" });
           [{ k: "nombre", label: "Ítem" }, { k: "proveedor", label: "Proveedor" }, { k: "costo", label: "Costo por unidad", type: "money" }, { k: "nota", label: "Nota" }].forEach(function (f) {
@@ -135,8 +166,8 @@
       p.appendChild(el("div", { class: "x-row", style: "margin-top:12px" }, HQ.btn(addLabel, function () { d[key].push({ id: HQ.uid("ag"), nombre: "", proveedor: "", costo: "", nota: "", incluir: true }); touch(); draw(); }, "sm")));
       return p;
     }
-    left.appendChild(listPanel("Agregados", "agregados", "+ Agregado"));
-    left.appendChild(listPanel("Packaging", "packaging", "+ Packaging"));
+    left.appendChild(listPanel("Agregados", "agregados", "+ Sumar agregado"));
+    left.appendChild(listPanel("Packaging", "packaging", "+ Sumar packaging"));
 
     /* Dirección creativa (gallery of links and notes) */
     var p6 = HQ.panel("Dirección creativa y diseño", HQ.tag("Ambos", "out"));

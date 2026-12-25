@@ -4,18 +4,36 @@
 (function () {
   "use strict";
   var KEY = "deimos-hq:datos:v1";
-  var KINDS = ["tarea", "drop", "molde", "tela", "diseno", "proveedor", "objetivo", "producto", "tienda_check", "meta_ads", "contenido", "consulta", "pedido", "movimiento", "impuesto"];
+  var KINDS = ["tarea", "drop", "molde", "tela", "diseno", "proveedor", "objetivo", "producto", "tienda_check", "meta_ads", "contenido", "consulta", "pedido", "movimiento", "impuesto", "evento"];
   var REQUIRED = {
-    tarea: ["titulo", "Poné un título a la tarea."], drop: ["nombre", "Poné un nombre al drop."], molde: ["nombre", "Poné un nombre al molde."],
+    tarea: ["titulo", "Poné un título a la tarea."], evento: ["titulo", "Escribí qué es el evento."], drop: ["nombre", "Poné un nombre al drop."], molde: ["nombre", "Poné un nombre al molde."],
     tela: ["nombre", "Poné un nombre a la tela."], diseno: ["nombre", "Poné un nombre al diseño."], proveedor: ["nombre", "Poné el nombre del proveedor."],
     objetivo: ["nombre", "Poné un nombre al objetivo."], producto: ["nombre", "Poné un nombre al producto."], tienda_check: ["nombre", "Escribí el paso."],
     movimiento: ["concepto", "Escribí el concepto del movimiento."], impuesto: ["concepto", "Escribí el concepto del impuesto."],
   };
-  var SETTINGS = ["pct_taller", "pct_pauta", "pct_ganancia", "margen", "comision", "tope_monotributo", "empresa_logistica"];
+  var SETTINGS = ["pct_taller", "pct_pauta", "pct_ganancia", "margen", "comision", "tope_monotributo", "empresa_logistica", "conexiones"];
+
+  /* Drop 01 with its real design (round 4). Copies saved before it get these fields merged in once. */
+  var DROP01 = {"nombre":"Drop 01","producto":"Jort denim bordado","lavado":"Azul medio lavado vintage (stone wash)","portada":"drop01-jort-vistas.jpg","descripcion":"Jort / bermuda baggy de denim, bordada antes de coser","colores":"",
+    "bordados":[{"id":"bd-a","ubicacion":"Frente, pierna izquierda abajo","descripcion":"Peonía rosa, flores de cerezo y olas"},{"id":"bd-b","ubicacion":"Bolsillo trasero izquierdo","descripcion":"Tigre en estanque con kois, nenúfares y lotos"},{"id":"bd-c","ubicacion":"Bolsillo trasero derecho","descripcion":"Kois y loto amarillo"},{"id":"bd-d","ubicacion":"Espalda, pierna derecha abajo","descripcion":"Peonía roja con olas"}],
+    "agregados":[{"id":"ag-badana","nombre":"Badana de cuero en la pretina trasera","proveedor":"Lavand Etiquetas","costo":798,"nota":"40 por $31.920 · muestra hecha","incluir":true},{"id":"ag-koi","nombre":"Dije koi plateado con mosquetón en la presilla delantera","proveedor":"Llavero koi acero","costo":8500,"nota":"Opcional","incluir":false}]};
+  function migrate(s) {
+    var changed = false;
+    s.rows.forEach(function (r) {
+      if (r.kind === "drop" && r.id === "drop-01" && !r.data.portada) {
+        var keep = (r.data.agregados || []).filter(function (a) { return a.id !== "ag-badana" && a.id !== "ag-koi"; });
+        Object.keys(DROP01).forEach(function (k) { r.data[k] = clone(DROP01[k]); });
+        r.data.agregados = r.data.agregados.concat(keep);
+        changed = true;
+      }
+      if (r.kind === "proveedor" && r.id === "prov-lavand" && r.data.cotizacion === 1000) { r.data.cotizacion = 798; r.data.rubro = "Badana de cuero"; changed = true; }
+    });
+    return changed;
+  }
 
   /* Seed: the same rows as app/schema.sql. */
-  var SEED = [["drop","drop-01",{"numero":1,"nombre":"Tigres y olas","codigo":"DM01-J001","estado":"muestra","responsable":"Ambos","descripcion":"Jort / bermuda baggy de denim índigo, bordada antes de coser","colores":"001 índigo crudo · 002 celeste (a definir)","piezas":40,"meta_preventa":20,"precio":120000,"fecha_muestra":"","fecha_produccion":"","fecha_lanzamiento":"","talles":{"S":"","M":"","L":"","XL":""},"molde":"","tela":"","diseno":"","confeccion":"","envio":"","muestra_desarrollo":260000,"agregados":[{"id":"ag-badana","nombre":"Badana","proveedor":"Lavand Etiquetas","costo":1000,"nota":"40 u por $31.920 · muestra hecha","incluir":true},{"id":"ag-koi","nombre":"Dije / llavero koi acero","proveedor":"Llavero koi acero","costo":8500,"nota":"x50 · opcional","incluir":false}],"packaging":[{"id":"pk-caja","nombre":"Caja mailer negra 400×300×80 mm","proveedor":"Imprenta a elegir: AllStamp, BIC, Noelia, LaMatricera","costo":"","incluir":true}],"margen":"","comision":"","creativo":[],"etapas":{},"notas":"Preventa con seña 50%. 40 piezas numeradas.","source":"manual"},"2026-12-25T00:00:01"],
-["proveedor","prov-lavand",{"nombre":"Lavand Etiquetas","rubro":"Badana","zona":"","whatsapp":"","minimo":"","cotizacion":1000,"ultimo_contacto":"","estado":"muestra","responsable":"Tobías","notas":"40 u por $31.920. Muestra hecha.","source":"manual"},"2026-12-25T00:01:01"],
+  var SEED = [["drop","drop-01",{"numero":1,"nombre":"Drop 01","producto":"Jort denim bordado","lavado":"Azul medio lavado vintage (stone wash)","portada":"drop01-jort-vistas.jpg","codigo":"DM01-J001","estado":"muestra","responsable":"Ambos","descripcion":"Jort / bermuda baggy de denim, bordada antes de coser","colores":"","piezas":40,"meta_preventa":20,"precio":120000,"fecha_muestra":"","fecha_produccion":"","fecha_lanzamiento":"","talles":{"S":"","M":"","L":"","XL":""},"molde":"","tela":"","diseno":"","confeccion":"","envio":"","muestra_desarrollo":260000,"bordados":DROP01.bordados,"agregados":DROP01.agregados,"packaging":[{"id":"pk-caja","nombre":"Caja mailer negra 400×300×80 mm","proveedor":"Imprenta a elegir: AllStamp, BIC, Noelia, LaMatricera","costo":"","incluir":true}],"margen":"","comision":"","creativo":[],"etapas":{},"notas":"Preventa con seña 50%. 40 piezas numeradas.","source":"manual"},"2026-12-25T00:00:01"],
+["proveedor","prov-lavand",{"nombre":"Lavand Etiquetas","rubro":"Badana de cuero","zona":"","whatsapp":"","minimo":"","cotizacion":798,"ultimo_contacto":"","estado":"muestra","responsable":"Tobías","notas":"40 u por $31.920. Muestra hecha.","source":"manual"},"2026-12-25T00:01:01"],
 ["proveedor","prov-koi",{"nombre":"Llavero koi acero","rubro":"Dije / llavero koi de acero","zona":"","whatsapp":"+54 9 11 3148-6863","minimo":"","cotizacion":8500,"ultimo_contacto":"","estado":"cotizando","responsable":"Tobías","notas":"$8.500/u x50. Opcional.","source":"manual"},"2026-12-25T00:01:02"],
 ["proveedor","prov-haus",{"nombre":"HAUS.TEXTIL","rubro":"Jean ancho + bordado","zona":"Cuenca y Av. Gaona","whatsapp":"+54 9 11 7062-6351","minimo":"50","cotizacion":"","ultimo_contacto":"","estado":"contactar","responsable":"Tobías","notas":"","source":"manual"},"2026-12-25T00:01:03"],
 ["proveedor","prov-kage",{"nombre":"Kage Solutions","rubro":"Producto terminado","zona":"","whatsapp":"+54 9 11 3366-1780","minimo":"15-20","cotizacion":"","ultimo_contacto":"","estado":"contactar","responsable":"Tobías","notas":"","source":"manual"},"2026-12-25T00:01:04"],
@@ -60,7 +78,7 @@
     if (raw) {
       /* The store moved from Tiendanube to Shopify: rename it in copies saved before the switch. */
       if (/Tiendanube/.test(raw)) { raw = raw.replace(/Tiendanube/g, "Shopify").replace(/tc-tiendanube/g, "tc-shopify"); try { localStorage.setItem(KEY, raw); } catch (e) { /* keep going in memory */ } }
-      try { var s = JSON.parse(raw); if (s && Array.isArray(s.rows)) { memory = s; memory.settings = memory.settings || {}; return memory; } } catch (e) { /* broken copy: start over from the seed */ }
+      try { var s = JSON.parse(raw); if (s && Array.isArray(s.rows)) { memory = s; memory.settings = memory.settings || {}; if (migrate(memory)) write(memory); return memory; } } catch (e) { /* broken copy: start over from the seed */ }
     }
     memory = seedStore();
     write(memory);
