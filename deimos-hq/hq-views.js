@@ -56,6 +56,7 @@
     document.getElementById("title").textContent = HQ.state.view === "drops" && HQ.state.drop && HQ.get("drop", HQ.state.drop) ? "Ficha del drop" : s[1];
     document.getElementById("crumb").textContent = s[2] === "general" ? "General" : s[2] === "all" ? "Ambos perfiles" : s[2];
     document.getElementById("today").textContent = "Hoy " + HQ.date(HQ.today());
+    document.getElementById("app").classList.toggle("is-inicio", HQ.state.view === "inicio");
     HQ.clear(document.getElementById("topact"));
   }
   HQ.topAction = function (node) { document.getElementById("topact").appendChild(node); };
@@ -117,77 +118,230 @@
   };
 
   /* ---------- Inicio ---------- */
-  HQ.views.inicio = function (v) {
-    var prof = HQ.state.profile;
-    var alerts = HQ.alerts();
-    var g = el("div", { class: "x-grid" });
-    v.appendChild(g);
+  /* Inicio: the visual command center. One status tile per area, then the drop stepper, the jars,
+     the objective rings and the next 7 days, all in one screen. */
+  var NS = "http://www.w3.org/2000/svg";
+  function svgEl(tag, attrs) { var n = document.createElementNS(NS, tag); Object.keys(attrs).forEach(function (k) { n.setAttribute(k, attrs[k]); }); return n; }
+  function worst(list) { return list.some(function (a) { return a.level === "red"; }) ? "red" : list.length ? "amber" : "green"; }
+  var LEVEL_TXT = { red: "Urgente", amber: "Atención", green: "OK" };
+  HQ.activeDrop = function () { return HQ.list("drop").filter(function (d) { return d.estado !== "cerrado"; }).sort(function (a, b) { return HQ.num(b.numero) - HQ.num(a.numero); })[0] || null; };
 
-    var ap = HQ.panel("Alertas", HQ.tag(alerts.length + " activas", "out"));
-    ap.classList.add("x-c7");
-    var al = el("div", { class: "x-stack" });
-    if (!alerts.length) al.appendChild(HQ.empty("Todo en orden. No hay nada vencido ni pendiente de respuesta.", true));
-    alerts.forEach(function (a) {
-      var row = el("div", { class: "x-alert" + (a.level === "red" ? " is-red" : ""), tabindex: "0", role: "button" },
-        HQ.icon("alert", "x-alert__ic"), el("span", { text: a.text }), HQ.respTag(a.resp));
+  HQ.views.inicio = function (v) {
+    var alerts = HQ.alerts();
+    var active = HQ.activeDrop();
+    var j = HQ.jars();
+    /* Items that are not alerts of a section but still colour a tile and count in the summary. */
+    var extra = [];
+    if (active) {
+      [["fecha_muestra", "Muestra"], ["fecha_produccion", "Producción"], ["fecha_lanzamiento", "Lanzamiento"]].forEach(function (k) {
+        var dt = active[k[0]]; if (!dt) return;
+        var d = HQ.daysUntil(dt);
+        if (d >= 0 && d <= 2) extra.push({ level: "amber", text: k[1] + " del " + HQ.dropName(active.id) + (d === 0 ? " es hoy" : d === 1 ? " es mañana" : " en 48 h"), resp: "Ambos", go: ["drops"], area: "drop" });
+      });
+    }
+    if (!j.ok) extra.push({ level: "amber", text: "Los frascos no tienen porcentajes: configuralos en Ajustes", resp: "Diego", go: ["ajustes"], area: "finanzas" });
+    else HQ.JARS.forEach(function (k) { if (j[k] < 0) extra.push({ level: "amber", text: "Frasco " + k + " en negativo: " + HQ.money(j[k]), resp: "Diego", go: ["finanzas"], area: "finanzas" }); });
+    var all = alerts.concat(extra).sort(function (a, b) { return (a.level === "red" ? 0 : 1) - (b.level === "red" ? 0 : 1); });
+    var by = {};
+    all.forEach(function (a) { (by[a.area] = by[a.area] || []).push(a); });
+    /* The drop tile also turns with the tasks linked to the active drop. */
+    var dropTasks = active ? HQ.list("tarea").filter(function (t) { return t.drop === active.id && t.estado !== "listo" && t.fecha && HQ.daysUntil(t.fecha) <= 2; }) : [];
+    var dropAl = (by.drop || []).concat(dropTasks.map(function (t) { return { level: HQ.daysUntil(t.fecha) < 0 ? "red" : "amber", text: (HQ.daysUntil(t.fecha) < 0 ? "Tarea del drop vencida: " : "Tarea del drop por vencer: ") + t.titulo }; }));
+
+    var nRed = all.filter(function (a) { return a.level === "red"; }).length, nAmb = all.length - nRed;
+
+    /* Summary line */
+    var listBox = el("div", { class: "x-stack x-todaylist", hidden: true });
+    all.forEach(function (a) {
+      var row = el("div", { class: "x-alert is-" + a.level, tabindex: "0", role: "button" },
+        el("span", { class: "x-st x-st--" + a.level, title: LEVEL_TXT[a.level] }), el("span", { text: a.text }), HQ.respTag(a.resp));
       var go = function () { HQ.go(a.go[0], a.go[1]); };
       row.addEventListener("click", go);
       row.addEventListener("keydown", function (e) { if (e.key === "Enter") go(); });
-      al.appendChild(row);
+      listBox.appendChild(row);
     });
-    ap.appendChild(al);
-    g.appendChild(ap);
+    var toggle = all.length ? el("button", { type: "button", class: "x-btn x-btn--ghost x-btn--sm", "aria-expanded": "false" }, "Ver la lista") : null;
+    if (toggle) toggle.addEventListener("click", function () { var open = listBox.hidden; listBox.hidden = !open; toggle.setAttribute("aria-expanded", String(open)); toggle.textContent = open ? "Ocultar la lista" : "Ver la lista"; });
+    v.appendChild(el("div", { class: "x-today" },
+      el("span", { class: "x-today__lab", text: "Hoy:" }),
+      el("span", { class: "x-st x-st--red" + (nRed ? "" : " is-zero"), text: nRed + (nRed === 1 ? " urgente" : " urgentes") }),
+      el("span", { class: "x-mut", text: "·" }),
+      el("span", { class: "x-st x-st--amber" + (nAmb ? "" : " is-zero"), text: nAmb + " para mirar" }),
+      el("span", { class: "x-mut", text: "·" }),
+      el("span", { class: "x-st x-st--green", text: "todo lo demás en orden" }),
+      el("span", { style: "flex:1" }), toggle));
+    v.appendChild(listBox);
 
-    var right = el("div", { class: "x-c5 x-stack", style: "gap:20px;align-content:start" });
-    g.appendChild(right);
-    var pp = HQ.panel("Pendientes por persona");
-    var pg = el("div", { class: "x-grid", style: "gap:12px" });
-    ["Tobías", "Diego"].forEach(function (p) {
-      var n = HQ.list("tarea").filter(function (t) { return t.estado !== "listo" && (t.responsable === p || t.responsable === "Ambos"); }).length;
-      var na = alerts.filter(function (a) { return a.resp === p || a.resp === "Ambos"; }).length;
-      var b = el("button", { type: "button", class: "x-dropcard x-c6", onclick: function () { HQ.taskFilter = null; HQ.setProfile(p, true); HQ.go("tareas"); } },
-        el("span", { class: "x-lab", text: p }), el("span", { class: "x-big", text: String(n) }), el("span", { class: "x-mut", text: p + ": " + n + " pendientes · " + na + " alertas" }));
-      pg.appendChild(b);
-    });
-    pp.appendChild(pg);
-    right.appendChild(pp);
+    /* Tiles */
+    function tile(o) {
+      var lv = o.level || worst(o.alerts || []);
+      var first = (o.alerts || [])[0];
+      var b = el("button", { type: "button", class: "x-tile is-" + lv, title: (o.alerts || []).map(function (a) { return a.text; }).join("\n") || null, onclick: o.go },
+        el("span", { class: "x-tile__head" }, el("span", { class: "x-tile__ic", "aria-hidden": "true" }, HQ.icon(o.icon)), el("span", { class: "x-tile__name", text: o.name }),
+          el("span", { class: "x-tile__dot", role: "img", "aria-label": LEVEL_TXT[lv] })),
+        el("span", { class: "x-tile__fig" }, el("span", { class: "x-tile__num", text: o.big }), o.unit ? el("span", { class: "x-tile__unit", text: o.unit }) : null),
+        o.meter != null ? HQ.bar(o.meter, false) : null,
+        el("span", { class: "x-tile__line" + (first ? " is-" + first.level : ""), text: first ? first.text + ((o.alerts || []).length > 1 ? " (+" + ((o.alerts || []).length - 1) + ")" : "") : o.ok }));
+      if (o.meter != null) { var bar = b.querySelector(".x-bar"); bar.classList.add("x-bar--" + lv); }
+      return b;
+    }
+    var tiles = el("div", { class: "x-tiles" });
+    v.appendChild(tiles);
 
-    var j = HQ.jars();
-    var cp = HQ.panel("Caja", HQ.btn("Ver finanzas", function () { HQ.go("finanzas"); }, "ghost sm"));
-    cp.appendChild(el("div", { class: "x-kv" }, el("span", { class: "x-lab", text: "Total en caja" }), el("span", { class: "x-big", text: HQ.money(j.total) })));
-    var jg = el("div", { class: "x-grid", style: "gap:10px;margin-top:14px" });
-    HQ.JARS.forEach(function (k) { jg.appendChild(el("div", { class: "x-c4 x-stepc" }, el("span", { class: "x-lab", text: k }), el("span", { class: "x-num", text: j.ok ? HQ.money(j[k]) : "—" }))); });
-    cp.appendChild(jg);
-    if (!j.ok) cp.appendChild(el("p", { class: "x-mut", style: "margin-top:10px", text: "Configurá los porcentajes de los frascos en Ajustes." }));
-    right.appendChild(cp);
+    var preventas = HQ.list("pedido").filter(function (p) { return p.sena_pagada && (!active || !p.drop || p.drop === active.id); }).length;
+    var et = active ? active.etapas || {} : {};
+    var stDone = HQ.STAGES.filter(function (s) { return (et[s] || {}).estado === "listo"; }).length;
+    var stNow = HQ.STAGES.filter(function (s) { return (et[s] || {}).estado !== "listo"; })[0];
+    tiles.appendChild(tile({ name: "Drop activo", icon: "drops", alerts: dropAl,
+      big: active ? String(preventas) + (HQ.has(active.meta_preventa) ? "/" + HQ.int(active.meta_preventa) : "") : "—", unit: active ? "preventas" : "",
+      ok: active ? HQ.dropName(active.id) + " · " + (active.estado || "") : "Sin drop activo",
+      go: function () { HQ.go("drops", null, active ? { drop: active.id } : null); } }));
 
-    var active = HQ.list("drop").filter(function (d) { return d.estado !== "cerrado"; }).sort(function (a, b) { return HQ.num(b.numero) - HQ.num(a.numero); })[0];
-    var dp = HQ.panel("Drop activo", active ? HQ.btn("Abrir ficha", function () { HQ.go("drops", null, { drop: active.id }); }, "ghost sm") : null);
-    dp.classList.add("x-c6");
-    if (!active) dp.appendChild(HQ.empty("Todavía no hay un drop activo.", true));
+    var provs = HQ.list("proveedor").filter(function (p) { return ["contactar", "cotizando", "muestra"].indexOf(p.estado) >= 0; }).length;
+    tiles.appendChild(tile({ name: "Fábrica", icon: "fabrica", alerts: by.fabrica, big: String(provs), unit: "proveedores en curso",
+      ok: active ? "Etapa actual: " + (stNow || "todo listo") + " · " + stDone + "/" + HQ.STAGES.length : "Sin drop en producción", go: function () { HQ.go("fabrica"); } }));
+
+    var prods = HQ.list("producto"), units = 0;
+    prods.forEach(function (p) { HQ.SIZES.forEach(function (s) { units += HQ.num((p.stock || {})[s]); }); });
+    var checks = HQ.list("tienda_check"), chDone = checks.filter(function (x) { return x.hecho; }).length;
+    tiles.appendChild(tile({ name: "Tienda", icon: "tienda", alerts: by.tienda, big: HQ.int(units), unit: "unidades en stock",
+      ok: prods.filter(function (p) { return p.estado === "publicado"; }).length + " publicados · armado " + chDone + "/" + checks.length, go: function () { HQ.go("tienda"); } }));
+
+    var tg = 0, tv = 0, ti = 0;
+    HQ.list("meta_ads").forEach(function (r) { tg += HQ.num(r.gasto); tv += HQ.num(r.ventas); ti += HQ.num(r.ingresos); });
+    tiles.appendChild(tile({ name: "Meta Ads", icon: "ads", alerts: by.ads, big: tg ? (ti / tg).toFixed(2).replace(".", ",") : "—", unit: "ROAS",
+      ok: tg ? "Gasto " + HQ.money(tg) + " · CPA " + (tv ? HQ.money(tg / tv) : "—") : "Sin pauta cargada", go: function () { HQ.go("ads"); } }));
+
+    var next7 = HQ.list("contenido").filter(function (c) { if (!c.fecha) return false; var d = HQ.daysUntil(c.fecha); return d >= 0 && d < 7; }).sort(function (a, b) { return String(a.fecha).localeCompare(String(b.fecha)); });
+    tiles.appendChild(tile({ name: "Contenido", icon: "contenido", alerts: by.contenido, big: String(next7.length), unit: "posteos en 7 días",
+      ok: next7[0] ? "Próximo: " + HQ.date(next7[0].fecha) + " · " + (next7[0].formato || "") : "Nada planeado esta semana", go: function () { HQ.go("contenido"); } }));
+
+    var open = HQ.list("consulta").filter(function (c) { return c.estado === "abierto"; }).length;
+    tiles.appendChild(tile({ name: "Atención", icon: "atencion", alerts: by.atencion, big: String(open), unit: "sin responder",
+      ok: "Bandeja al día", go: function () { HQ.go("atencion"); } }));
+
+    var toShip = HQ.list("pedido").filter(function (o) { return (o.estado || "pagado") === "pagado" || o.estado === "armando"; }).length;
+    var onWay = HQ.list("pedido").filter(function (o) { return o.estado === "despachado"; }).length;
+    tiles.appendChild(tile({ name: "Logística", icon: "logistica", alerts: by.logistica, big: String(toShip), unit: "por despachar",
+      ok: onWay + " en camino · " + (HQ.set("empresa_logistica") || "empresa a elegir"), go: function () { HQ.go("logistica"); } }));
+
+    tiles.appendChild(tile({ name: "Finanzas", icon: "finanzas", alerts: by.finanzas, big: HQ.money(j.total), unit: "en caja",
+      ok: "Ingresos " + HQ.money(j.ingresos) + " · Egresos " + HQ.money(j.egresos), go: function () { HQ.go("finanzas"); } }));
+
+    var taxes = HQ.list("impuesto").filter(function (t) { return !t.pagado && t.vencimiento; }).sort(function (a, b) { return String(a.vencimiento).localeCompare(String(b.vencimiento)); });
+    var tope = HQ.num(HQ.set("tope_monotributo")), topeR = tope > 0 ? HQ.invoiced12() / tope : null;
+    tiles.appendChild(tile({ name: "Impuestos", icon: "impuestos", alerts: by.impuestos,
+      big: topeR != null ? HQ.pct(topeR * 100) : taxes[0] ? HQ.money(taxes[0].monto) : "—", unit: topeR != null ? "del tope" : taxes[0] ? "próximo" : "",
+      meter: topeR,
+      ok: taxes[0] ? "Próximo: " + taxes[0].concepto + " · " + HQ.date(taxes[0].vencimiento) : "Sin vencimientos pendientes", go: function () { HQ.go("admin"); } }));
+
+    var openT = HQ.list("tarea").filter(function (t) { return t.estado !== "listo"; });
+    function per(p) { return openT.filter(function (t) { return t.responsable === p || t.responsable === "Ambos"; }).length; }
+    tiles.appendChild(tile({ name: "Tareas", icon: "tareas", alerts: by.tareas, big: String(openT.length), unit: "abiertas",
+      ok: "Tobías " + per("Tobías") + " · Diego " + per("Diego"), go: function () { HQ.taskFilter = null; HQ.go("tareas"); } }));
+
+    /* Visual row: drop stepper, jars, objective rings */
+    var g = el("div", { class: "x-grid x-glance" });
+    v.appendChild(g);
+
+    var dp = HQ.panel(active ? HQ.dropName(active.id) : "Drop activo", active ? HQ.btn("Abrir ficha", function () { HQ.go("drops", null, { drop: active.id }); }, "ghost sm") : null);
+    dp.classList.add("x-c5");
+    if (!active) dp.appendChild(HQ.empty("Todavía no hay un drop activo."));
     else {
-      dp.appendChild(el("div", { class: "x-row", style: "margin-bottom:14px" }, el("span", { class: "x-dropno", text: String(active.numero || "").padStart(2, "0") }),
-        el("div", null, el("p", { class: "x-h3", text: active.nombre }), el("p", { class: "x-lab", text: (active.codigo || "") + " · " + (active.estado || "") }))));
-      dp.appendChild(HQ.dropStages(active));
+      var line = el("ol", { class: "x-stepper", "aria-label": stDone + " de " + HQ.STAGES.length + " etapas listas" });
+      HQ.STAGES.forEach(function (s, i) {
+        var st = (et[s] || {}).estado, done = st === "listo", now = s === stNow;
+        var li = el("li", { class: done ? "is-done" : now ? "is-now" : "" },
+          el("button", { type: "button", class: "x-stepper__n", title: s + ": " + (st || "pendiente"), onclick: function () { HQ.fabDrop = active.id; HQ.go("fabrica"); } }, done ? HQ.icon("check") : String(i + 1)),
+          el("span", { class: "x-stepper__l", text: s }));
+        line.appendChild(li);
+      });
+      dp.appendChild(line);
+      var c = HQ.cost(active);
+      dp.appendChild(el("p", { class: "x-mut x-glance__foot", text: stDone + " de " + HQ.STAGES.length + " etapas · " + (c.missing.length ? "Faltan costos: " + c.missing.join(", ") : "Costo " + HQ.money(c.total) + " por prenda") }));
     }
     g.appendChild(dp);
 
-    var op = HQ.panel("Objetivos", HQ.btn("+ Objetivo", function () { HQ.openObj(); }, "sm"));
-    op.classList.add("x-c6");
+    var jp = HQ.panel("Frascos", HQ.btn("Ver finanzas", function () { HQ.go("finanzas"); }, "ghost sm"));
+    jp.classList.add("x-c3");
+    var pcts = HQ.jarPcts();
+    var maxJ = Math.max(1, Math.max.apply(null, HQ.JARS.map(function (k) { return j.ok ? j[k] : 0; })));
+    var jars = el("div", { class: "x-jars" });
+    HQ.JARS.forEach(function (k) {
+      var val = j.ok ? j[k] : 0, h = j.ok ? Math.max(0, Math.min(1, val / maxJ)) : 0;
+      jars.appendChild(el("button", { type: "button", class: "x-jarbox", onclick: function () { HQ.go("finanzas"); }, title: "Frasco " + k },
+        el("span", { class: "x-jar" + (val < 0 ? " is-neg" : ""), role: "img", "aria-label": "Frasco " + k + ": " + (j.ok ? HQ.money(val) : "sin configurar") },
+          el("span", { class: "x-jar__fill", style: "height:" + Math.round(h * 100) + "%" })),
+        el("span", { class: "x-lab", text: k + (j.ok ? " " + pcts[k] + "%" : "") }),
+        el("span", { class: "x-num" + (val < 0 ? " x-red" : ""), text: j.ok ? HQ.money(val) : "—" })));
+    });
+    jp.appendChild(jars);
+    g.appendChild(jp);
+
+    var op = HQ.panel("Objetivos", HQ.btn("+ Objetivo", function () { HQ.openObj(); }, "ghost sm"));
+    op.classList.add("x-c4");
     var objs = HQ.list("objetivo");
     if (!objs.length) op.appendChild(HQ.empty("Sin objetivos cargados."));
-    objs.forEach(function (o) {
-      var cur = HQ.objValue(o), meta = HQ.num(o.meta);
+    var rings = el("div", { class: "x-rings" });
+    objs.slice(0, 4).forEach(function (o) {
+      var cur = HQ.objValue(o), meta = HQ.num(o.meta), r = meta ? Math.max(0, cur / meta) : 0;
       var f = o.formato === "dinero" ? HQ.money : HQ.int;
-      var row = el("div", { class: "x-stack", style: "gap:6px;margin-bottom:14px;cursor:pointer", tabindex: "0", role: "button", onclick: function () { HQ.openObj(o); } },
-        el("div", { class: "x-row" }, el("span", { class: "x-h3", text: o.nombre }), el("span", { class: "x-sp", style: "flex:1" }),
-          el("span", { class: "x-num", text: f(cur) + " / " + f(meta) }), o.auto ? HQ.tag("auto", "out") : null),
-        HQ.bar(meta ? cur / meta : 0));
-      row.addEventListener("keydown", function (e) { if (e.key === "Enter") HQ.openObj(o); });
-      op.appendChild(row);
+      var C = 2 * Math.PI * 26;
+      var s = svgEl("svg", { viewBox: "0 0 64 64", class: "x-ring", "aria-hidden": "true" });
+      s.appendChild(svgEl("circle", { cx: "32", cy: "32", r: "26", class: "x-ring__bg" }));
+      s.appendChild(svgEl("circle", { cx: "32", cy: "32", r: "26", class: "x-ring__fg" + (r >= 1 ? " is-met" : ""), "stroke-dasharray": (Math.min(1, r) * C).toFixed(1) + " " + C.toFixed(1), transform: "rotate(-90 32 32)" }));
+      var b = el("button", { type: "button", class: "x-ringbox", onclick: function () { HQ.openObj(o); }, "aria-label": o.nombre + ": " + f(cur) + " de " + f(meta) },
+        el("span", { class: "x-ringwrap" }, s, el("span", { class: "x-ring__pct", text: Math.round(r * 100) + "%" })),
+        el("span", { class: "x-ringbox__name", text: o.nombre }),
+        el("span", { class: "x-mut x-num", style: "font-size:12px", text: f(cur) + " / " + f(meta) }));
+      rings.appendChild(b);
     });
+    if (objs.length) op.appendChild(rings);
+    if (objs.length > 4) op.appendChild(el("p", { class: "x-mut", style: "font-size:12px", text: "+" + (objs.length - 4) + " objetivos más" }));
     g.appendChild(op);
+
+    /* Next 7 days */
+    var wp = HQ.panel("Próximos 7 días", HQ.btn("Abrir calendario", function () { HQ.go("calendario"); }, "ghost sm"));
+    wp.classList.add("x-c12");
+    var strip = el("div", { class: "x-week" });
+    var DOW = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
+    var evs = weekEvents();
+    var overdue = evs.filter(function (e) { return e.d < 0; });
+    for (var i = 0; i < 7; i++) {
+      var day = new Date(HQ.today() + "T12:00"); day.setDate(day.getDate() + i);
+      var k = iso(day);
+      var col = el("div", { class: "x-week__day" + (i === 0 ? " is-today" : "") },
+        el("p", { class: "x-week__head" }, el("span", { class: "x-lab", text: i === 0 ? "Hoy" : i === 1 ? "Mañana" : DOW[day.getDay()] }), el("span", { class: "x-num", text: String(day.getDate()) })));
+      if (i === 0 && overdue.length) col.appendChild(el("button", { type: "button", class: "x-wev is-red", onclick: function () { HQ.go("tareas"); }, title: overdue.map(function (e) { return e.text; }).join("\n") }, overdue.length + (overdue.length === 1 ? " vencida" : " vencidas")));
+      var de = evs.filter(function (e) { return e.date === k; });
+      de.slice(0, 3).forEach(function (e) { col.appendChild(el("button", { type: "button", class: "x-wev is-" + e.level, title: e.text, onclick: e.open, text: e.text })); });
+      if (de.length > 3) col.appendChild(el("button", { type: "button", class: "x-wev x-wev--more", onclick: function () { HQ.go("calendario"); }, text: "+" + (de.length - 3) + " más" }));
+      if (!de.length && !(i === 0 && overdue.length)) col.appendChild(el("span", { class: "x-week__none", text: "Libre" }));
+      strip.appendChild(col);
+    }
+    wp.appendChild(strip);
+    g.appendChild(wp);
   };
+  /* What is due in the next week, coloured by state. Past and unfinished items come back as d < 0. */
+  function weekEvents() {
+    var ev = [];
+    function add(date, text, level, open) { var dd = String(date).slice(0, 10); var d = HQ.daysUntil(dd); if (d > 6) return; if (d < 0 && level === "green") return; ev.push({ date: dd, d: d, text: text, level: d < 0 ? "red" : level, open: open }); }
+    HQ.list("tarea").forEach(function (t) { if (t.fecha && t.estado !== "listo") add(t.fecha, t.titulo, HQ.dueLevel(t.fecha), function () { HQ.openTask(t); }); });
+    HQ.list("impuesto").forEach(function (t) { if (t.vencimiento && !t.pagado) add(t.vencimiento, t.concepto + " " + HQ.money(t.monto), HQ.dueLevel(t.vencimiento), function () { HQ.go("admin", t.id); }); });
+    HQ.list("drop").forEach(function (d) {
+      [["fecha_muestra", "Muestra"], ["fecha_produccion", "Producción"], ["fecha_lanzamiento", "Lanzamiento"]].forEach(function (k) {
+        if (d[k[0]] && HQ.daysUntil(d[k[0]]) >= 0) add(d[k[0]], k[1] + " · " + d.nombre, HQ.dueLevel(d[k[0]]), function () { HQ.go("drops", null, { drop: d.id }); });
+      });
+    });
+    HQ.list("contenido").forEach(function (c) {
+      if (!c.fecha || c.estado === "publicado") return;
+      var lv = c.estado === "editado" ? "green" : HQ.dueLevel(c.fecha);
+      add(c.fecha, (c.formato || "") + " · " + (c.idea || ""), lv, function () { HQ.openContent(c); });
+    });
+    var rank = { red: 0, amber: 1, green: 2 };
+    ev.sort(function (a, b) { return rank[a.level] - rank[b.level]; });
+    return ev;
+  }
   HQ.openObj = function (o) {
     HQ.drawer({
       title: o ? "Editar objetivo" : "Nuevo objetivo", kind: "objetivo", item: o,
@@ -233,15 +387,15 @@
       cols: TASK_ST, items: items, field: "estado", kind: "tarea", onOpen: HQ.openTask,
       quick: function (col, text) { return { id: HQ.uid("tarea"), titulo: text, estado: col, prioridad: "media", tipo: "tarea", responsable: f === "todos" ? "Ambos" : f, fecha: "", drop: "", proveedor: "", notas: "" }; },
       card: function (t) {
-        var late = t.fecha && t.estado !== "listo" && HQ.daysUntil(t.fecha) < 0;
+        var lv = t.fecha ? HQ.dueLevel(t.fecha, t.estado === "listo") : null;
         var prov = HQ.get("proveedor", t.proveedor);
-        return el("article", { class: "x-card" + (late ? " is-alert" : "") },
+        return el("article", { class: "x-card" + (lv === "red" ? " is-alert" : lv === "amber" ? " is-alert is-amber" : "") },
           el("p", { class: "x-h3", text: t.titulo }),
           el("div", { class: "x-meta" },
             t.prioridad === "alta" ? HQ.tag("Alta", "white") : HQ.tag(t.prioridad || "media", "out"),
             t.tipo && t.tipo !== "tarea" ? HQ.tag(t.tipo, "out") : null,
             HQ.respTag(t.responsable),
-            t.fecha ? el("span", { class: late ? "x-red" : null, text: HQ.date(t.fecha) }) : null),
+            HQ.dueChip(t.fecha, t.estado === "listo")),
           t.drop || prov ? el("div", { class: "x-meta" }, t.drop ? el("span", { text: HQ.dropName(t.drop) }) : null, prov ? el("span", { text: "· " + prov.nombre }) : null) : null);
       },
     }));
@@ -360,8 +514,8 @@
         { h: "Proveedor", f: function (x) { return x.nombre; } }, { h: "Qué hace", f: function (x) { return x.rubro; } }, { h: "Zona", f: function (x) { return x.zona; } },
         { h: "WhatsApp", f: function (x) { return HQ.wa(x.whatsapp); } }, { h: "Mínimo", f: function (x) { return x.minimo; } },
         { h: "Cotización/u", r: 1, f: function (x) { return HQ.has(x.cotizacion) ? HQ.money(x.cotizacion) : ""; } },
-        { h: "Etapa", f: function (x) { return HQ.tag(st[x.estado] || x.estado, x.estado === "elegido" ? "white" : "out"); } },
-      ], HQ.list("proveedor"), HQ.openProv));
+        { h: "Etapa", f: function (x) { return HQ.provStale(x) ? HQ.chip((st[x.estado] || x.estado) + " · " + (-HQ.daysUntil(x.ultimo_contacto)) + " días sin respuesta", "amber") : HQ.tag(st[x.estado] || x.estado, x.estado === "elegido" ? "white" : "out"); } },
+      ], HQ.list("proveedor"), HQ.openProv, function (x) { return HQ.provStale(x) ? "amber" : null; }));
       v.appendChild(p);
       return;
     }
@@ -381,8 +535,10 @@
     store("deimos-menu", app.classList.contains("is-collapsed") ? "chico" : "grande");
   });
   var collapseBtn = document.getElementById("collapse");
-  var ci = collapseBtn.querySelector(".x-ic");
-  HQ.clear(ci); if (HQ.icon) ci.appendChild(HQ.icon("collapse"));
+  HQ.clear(collapseBtn); if (HQ.icon) collapseBtn.appendChild(HQ.icon("collapse"));
+  function syncCollapse() { var c = app.classList.contains("is-collapsed"); collapseBtn.setAttribute("aria-label", c ? "Agrandar menú" : "Achicar menú"); collapseBtn.title = c ? "Agrandar menú" : "Achicar menú"; collapseBtn.setAttribute("aria-expanded", String(!c)); }
+  syncCollapse();
+  collapseBtn.addEventListener("click", syncCollapse);
   document.addEventListener("DOMContentLoaded", function () {
     if (window.Hark && window.Hark.app && HQ.mode !== "hark") { HQ.mode = "hark"; HQ.backend = window.Hark.app; HQ.live = true; }
     if (!HQ.live) return HQ.render();

@@ -43,12 +43,12 @@
       quick: function (col, text) { return { id: HQ.uid("proveedor"), nombre: text, estado: col, responsable: "Tobías", ultimo_contacto: col === "cotizando" ? HQ.today() : "" }; },
       onMove: function (upd, it, col) { if (col === "cotizando" && !it.ultimo_contacto) upd.ultimo_contacto = HQ.today(); },
       card: function (x) {
-        var stale = x.estado === "cotizando" && x.ultimo_contacto && -HQ.daysUntil(x.ultimo_contacto) > 3;
-        return el("article", { class: "x-card" + (stale ? " is-alert" : "") },
+        var stale = HQ.provStale(x);
+        return el("article", { class: "x-card" + (stale ? " is-alert is-amber" : "") },
           el("p", { class: "x-h3", text: x.nombre }),
           x.rubro ? el("p", { class: "x-mut", style: "font-size:12px", text: x.rubro + (x.zona ? " · " + x.zona : "") }) : null,
           el("div", { class: "x-meta" }, x.minimo ? HQ.tag("Mín. " + x.minimo, "out") : null, HQ.has(x.cotizacion) ? el("span", { class: "x-num", text: HQ.money(x.cotizacion) + "/u" }) : null),
-          el("div", { class: "x-meta" }, x.whatsapp ? HQ.wa(x.whatsapp) : null, x.ultimo_contacto ? el("span", { class: stale ? "x-red" : null, text: "Contacto " + HQ.date(x.ultimo_contacto) }) : null));
+          el("div", { class: "x-meta" }, x.whatsapp ? HQ.wa(x.whatsapp) : null, x.ultimo_contacto ? (stale ? HQ.chip((-HQ.daysUntil(x.ultimo_contacto)) + " días sin respuesta", "amber", "Último contacto " + HQ.date(x.ultimo_contacto)) : el("span", { text: "Contacto " + HQ.date(x.ultimo_contacto) })) : null));
       },
     }));
     if (HQ.state.focus) { var pr = HQ.get("proveedor", HQ.state.focus); HQ.state.focus = null; if (pr) HQ.openProv(pr); }
@@ -90,10 +90,10 @@
     p.classList.add("x-c8");
     var prods = HQ.list("producto");
     var cols = [{ h: "Producto", f: function (x) { return x.nombre; } }, { h: "Precio", r: 1, f: function (x) { return HQ.money(x.precio); } }]
-      .concat(HQ.SIZES.map(function (s) { return { h: s, r: 1, f: function (x) { var v = (x.stock || {})[s]; return !HQ.has(v) ? "—" : HQ.num(v) <= 0 ? el("span", { class: "x-red", text: "0" }) : String(v); } }; }))
+      .concat(HQ.SIZES.map(function (s) { return { h: s, r: 1, f: function (x) { var v = (x.stock || {})[s]; return !HQ.has(v) ? "—" : HQ.lowStock(v) ? HQ.chip(HQ.int(v), "amber", "Stock bajo") : String(v); } }; }))
       .concat([{ h: "Estado", f: function (x) { return HQ.tag(x.estado || "borrador", x.estado === "publicado" ? "white" : "out"); } },
         { h: "Tienda", f: function (x) { return x.link ? el("a", { class: "x-link", href: x.link, target: "_blank", rel: "noopener", text: "Ver" }) : ""; } }]);
-    p.appendChild(prods.length ? HQ.table(cols, prods, HQ.openProduct, function (x) { return HQ.SIZES.some(function (s) { var v = (x.stock || {})[s]; return HQ.has(v) && HQ.num(v) <= 0; }); })
+    p.appendChild(prods.length ? HQ.table(cols, prods, HQ.openProduct, function (x) { return HQ.SIZES.some(function (s) { return HQ.lowStock((x.stock || {})[s]); }) ? "amber" : null; })
       : HQ.empty("Sin productos. En la ficha de un drop tocá «Crear producto en Tienda».", true));
     g.appendChild(p);
     var c = HQ.panel("Armado de la tienda", HQ.btn("+ Paso", function () { HQ.drawer({ title: "Nuevo paso", kind: "tienda_check", item: null, fields: [{ k: "nombre", label: "Paso", wide: true }, { k: "responsable", label: "Responsable", type: "select", opts: HQ.PEOPLE, def: "Tobías" }] }); }, "sm"));
@@ -132,14 +132,10 @@
     });
     v.appendChild(s);
     var p = HQ.panel("Por día y campaña", HQ.btn("+ Cargar día", function () { HQ.openAd(); }, "white"));
-    var redUsed = false;
     function verdict(r) {
-      var g = HQ.num(r.gasto), ve = HQ.num(r.ventas), inc = HQ.num(r.ingresos);
-      var d = HQ.get("drop", r.drop);
-      var prof = d ? HQ.cost(d).ganancia : null;
-      var cpa = ve ? g / ve : g > 0 ? Infinity : null;
-      if (cpa != null && prof != null && cpa > prof) { var big = !redUsed; redUsed = true; return el("span", { class: "x-tag " + (big ? "x-tag--red" : "x-tag--out") }, big ? HQ.icon("alert") : null, "Pausar"); }
-      if (g && inc / g >= 2) return el("span", { class: "x-tag x-tag--go", text: "Subir 20–30%" });
+      var g = HQ.num(r.gasto), inc = HQ.num(r.ingresos);
+      if (HQ.adCpa(r).over) return HQ.chip("Pausar: CPA mayor a la ganancia", "red");
+      if (g && inc / g >= 2) return HQ.chip("Subir 20–30%", "green");
       return null;
     }
     p.appendChild(rows.length ? HQ.table([
@@ -149,7 +145,7 @@
       { h: "CPA", r: 1, f: function (x) { return HQ.num(x.ventas) ? HQ.money(HQ.num(x.gasto) / HQ.num(x.ventas)) : "—"; } },
       { h: "ROAS", r: 1, f: function (x) { return HQ.num(x.gasto) ? (HQ.num(x.ingresos) / HQ.num(x.gasto)).toFixed(2).replace(".", ",") : "—"; } },
       { h: "Acción", f: verdict }, { h: "Origen", f: function (x) { return x.source && x.source !== "manual" ? HQ.tag(x.source, "out") : ""; } },
-    ], rows, HQ.openAd) : HQ.empty("Todavía no hay pauta cargada. El gasto que cargues entra solo como egreso en Finanzas (frasco Pauta).", true));
+    ], rows, HQ.openAd, function (x) { return HQ.adCpa(x).over; }) : HQ.empty("Todavía no hay pauta cargada. El gasto que cargues entra solo como egreso en Finanzas (frasco Pauta).", true));
     p.appendChild(el("p", { class: "x-mut", style: "margin-top:10px", text: "«Pausar» cuando el CPA supera la ganancia por unidad del drop vinculado. «Subir 20–30%» cuando el ROAS es 2 o más." }));
     v.appendChild(p);
   };
@@ -179,8 +175,8 @@
     var p = HQ.panel("Calendario de contenido");
     p.classList.add("x-c8");
     p.appendChild(rows.length ? HQ.table([
-      { h: "Fecha", f: function (x) { return HQ.date(x.fecha); } }, { h: "Formato", f: function (x) { return HQ.tag(x.formato || "", "out"); } },
-      { h: "Idea", f: function (x) { return x.idea; } }, { h: "Estado", f: function (x) { return HQ.tag(x.estado || "idea", x.estado === "publicado" ? "white" : "out"); } },
+      { h: "Fecha", f: function (x) { return x.fecha && x.estado !== "publicado" && x.estado !== "editado" ? HQ.dueChip(x.fecha) : HQ.date(x.fecha); } }, { h: "Formato", f: function (x) { return HQ.tag(x.formato || "", "out"); } },
+      { h: "Idea", f: function (x) { return x.idea; } }, { h: "Estado", f: function (x) { return x.estado === "publicado" ? HQ.chip("Publicado", "green") : HQ.tag(x.estado || "idea", "out"); } },
       { h: "Link", f: function (x) { return x.link ? el("a", { class: "x-link", href: x.link, target: "_blank", rel: "noopener", text: "Ver" }) : ""; } },
     ], rows, HQ.openContent) : HQ.empty("Sin contenido planeado. Cargá la fecha de lanzamiento del drop y tocá «Generar plan».", true));
     g.appendChild(p);

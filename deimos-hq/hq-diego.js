@@ -2,7 +2,7 @@
 (function () {
   "use strict";
   var HQ = window.HQ, el = HQ.el;
-  var SOURCES = [["manual", "Manual"], ["Tiendanube", "Tiendanube"], ["Mercado Pago", "Mercado Pago"], ["Escalafy", "Escalafy"], ["Meta / Instagram", "Meta / Instagram"], ["Empresa de logística", "Empresa de logística"]];
+  var SOURCES = [["manual", "Manual"], ["Shopify", "Shopify"], ["Mercado Pago", "Mercado Pago"], ["Escalafy", "Escalafy"], ["Meta / Instagram", "Meta / Instagram"], ["Empresa de logística", "Empresa de logística"]];
 
   function stockFor(talle, pedidoId, productoId) {
     var prod = HQ.get("producto", productoId);
@@ -45,12 +45,12 @@
     var p = HQ.panel("Bandeja");
     function late(c) { return c.estado === "abierto" && c.fecha && HQ.hoursSince(c.fecha) > 24; }
     p.appendChild(rows.length ? HQ.table([
-      { h: "Fecha", f: function (c) { return el("span", { class: late(c) ? "x-red" : null, text: HQ.date(c.fecha) }); } }, { h: "Cliente", f: function (c) { return c.cliente; } },
+      { h: "Fecha", f: function (c) { return late(c) ? HQ.chip(HQ.date(c.fecha) + " · " + Math.floor(HQ.hoursSince(c.fecha)) + " h", "amber", "Sin responder hace más de 24 h") : HQ.date(c.fecha); } }, { h: "Cliente", f: function (c) { return c.cliente; } },
       { h: "Canal", f: function (c) { return HQ.tag(c.canal || "", "out"); } }, { h: "Tema", f: function (c) { return c.tema; } },
-      { h: "Estado", f: function (c) { return HQ.tag(c.estado || "abierto", c.estado === "resuelto" ? "out" : c.estado === "abierto" ? "white" : null); } },
+      { h: "Estado", f: function (c) { var s = c.estado || "abierto"; return s === "resuelto" ? HQ.chip("Resuelto", "green") : s === "abierto" && late(c) ? HQ.chip("Abierto", "amber") : HQ.tag(s, s === "abierto" ? "white" : null); } },
       { h: "Pedido", f: function (c) { var o = HQ.get("pedido", c.pedido); return o ? "#" + o.numero : ""; } },
-      { h: "Stock talle", f: function (c) { if (c.tema !== "cambio de talle" || !c.talle_pedido) return ""; var s = stockFor(c.talle_pedido, c.pedido, c.producto); return el("span", { class: s === 0 ? "x-red" : null, text: c.talle_pedido + ": " + (s == null ? "sin dato" : s) }); } },
-    ], rows, HQ.openConsulta, late) : HQ.empty("Bandeja vacía. Nadie está esperando respuesta.", true));
+      { h: "Stock talle", f: function (c) { if (c.tema !== "cambio de talle" || !c.talle_pedido) return ""; var s = stockFor(c.talle_pedido, c.pedido, c.producto); var txt = c.talle_pedido + ": " + (s == null ? "sin dato" : s); return s != null && s <= 2 ? HQ.chip(txt, "amber", "Stock bajo") : el("span", { text: txt }); } },
+    ], rows, HQ.openConsulta, function (c) { return late(c) ? "amber" : null; }) : HQ.empty("Bandeja vacía. Nadie está esperando respuesta.", true));
     v.appendChild(p);
     if (HQ.state.focus) { var c = HQ.get("consulta", HQ.state.focus); HQ.state.focus = null; if (c) HQ.openConsulta(c); }
   };
@@ -74,7 +74,12 @@
       extra: function () { return el("p", { class: "x-mut", text: "La seña y el saldo pagados entran solos como ingreso en Finanzas." }); },
     });
   };
-  function lateOrder(o) { return (o.estado || "pagado") === "pagado" && o.fecha_pago && (o.sena_pagada || o.saldo_pagado) && HQ.hoursSince(o.fecha_pago) > 48; }
+  function lateOrder(o) { return HQ.lateOrder(o); }
+  function orderChip(o) {
+    var s = o.estado || "pagado";
+    if (lateOrder(o)) return HQ.chip(s + " · +48 h sin despachar", "red");
+    return s === "despachado" || s === "entregado" ? HQ.chip(s, "green") : HQ.tag(s, "out");
+  }
   HQ.logTab = "envios";
   HQ.views.logistica = function (v) {
     var tabs = el("div", { class: "x-tabs", role: "group" });
@@ -101,7 +106,7 @@
         { h: "Saldo", r: 1, f: function (o) { return el("span", { class: "x-paid" + (o.saldo_pagado ? "" : " x-mut") }, HQ.money(HQ.num(o.precio) - Math.round(HQ.num(o.precio) / 2)), o.saldo_pagado ? HQ.icon("check", null, "pagado") : null); } },
         { h: "Pagado", r: 1, f: function (o) { return HQ.money(HQ.paid(o)); } },
         { h: "Factura C", f: function (o) { return o.factura_numero ? o.factura_numero : HQ.paid(o) ? HQ.tag("Pendiente", "out") : ""; } },
-        { h: "Estado", f: function (o) { return HQ.tag(o.estado || "pagado", "out"); } },
+        { h: "Estado", f: orderChip },
       ], rows, HQ.openPedido, lateOrder) : HQ.empty("Todavía no hay pedidos ni preventas.", true));
       v.appendChild(p);
     } else {
@@ -113,7 +118,7 @@
             el("div", { class: "x-row" }, el("span", { class: "x-h3", text: "#" + (o.numero || "") }), el("span", { text: o.cliente || "" })),
             el("div", { class: "x-meta" }, HQ.tag("Talle " + (o.talle || "?"), "out"), el("span", { class: "x-num", text: HQ.money(o.precio) })),
             el("div", { class: "x-meta" }, o.transporte ? el("span", { text: o.transporte }) : null, o.tracking ? el("span", { text: "· " + o.tracking }) : null),
-            lt ? el("p", { class: "x-red", style: "font-size:12px", text: "Pagado hace más de 48 h sin despachar" }) : null);
+            lt ? el("div", { class: "x-meta" }, HQ.chip("Pagado hace más de 48 h sin despachar", "red")) : null);
         },
       }));
     }
@@ -208,8 +213,9 @@
     if (tope > 0) {
       var r = y / tope;
       tp.appendChild(el("div", { class: "x-row" }, el("span", { class: "x-big", text: HQ.money(y) }), el("span", { class: "x-mut", text: "de " + HQ.money(tope) + " · " + HQ.pct(r * 100) })));
-      tp.appendChild(HQ.bar(r, r >= 0.8));
-      if (r >= 0.8) tp.appendChild(el("p", { class: "x-red x-row" }, HQ.icon("alert"), "Pasaste el 80% del tope de tu categoría. Revisá la recategorización."));
+      var tl = r >= 0.9 ? "red" : r >= 0.8 ? "amber" : "green";
+      var tb = HQ.bar(r, false); tb.classList.add("x-bar--" + tl); tp.appendChild(tb);
+      if (r >= 0.8) tp.appendChild(el("p", { class: "x-row" }, HQ.chip(r >= 0.9 ? "Urgente: pasaste el 90% del tope" : "Atención: pasaste el 80% del tope", tl), el("span", { class: "x-mut", text: "Revisá la recategorización." })));
     } else tp.appendChild(el("p", null, el("span", { class: "x-big", text: HQ.money(y) }), el("br"), el("span", { class: "x-mut", text: "Cargá el tope de tu categoría en Ajustes para ver la barra." })));
     g.appendChild(tp);
     v.appendChild(g);
@@ -238,10 +244,10 @@
 
     var taxes = HQ.list("impuesto").slice().sort(function (a, b) { return String(a.vencimiento || "9").localeCompare(String(b.vencimiento || "9")); });
     var ip = HQ.panel("Obligaciones", HQ.btn("+ Obligación", function () { HQ.openTax(); }, "white"));
-    function due(t) { return !t.pagado && t.vencimiento && HQ.daysUntil(t.vencimiento) <= 7; }
+    function due(t) { var l = t.vencimiento ? HQ.dueLevel(t.vencimiento, t.pagado) : null; return l === "red" || l === "amber" ? l : null; }
     ip.appendChild(taxes.length ? HQ.table([
       { h: "Concepto", f: function (t) { return t.concepto; } },
-      { h: "Vence", f: function (t) { return el("span", { class: due(t) ? "x-red" : null, text: HQ.date(t.vencimiento) }); } },
+      { h: "Vence", f: function (t) { return t.pagado ? HQ.chip("Pagado " + HQ.date(t.fecha_pago || t.vencimiento), "green") : HQ.dueChip(t.vencimiento); } },
       { h: "Monto", r: 1, f: function (t) { return HQ.money(t.monto); } },
       { h: "Pagado", f: function (t) {
         var c = el("input", { type: "checkbox", class: "x-check", checked: !!t.pagado, "aria-label": "Pagado" });
@@ -256,7 +262,7 @@
   /* ---------- Conexiones y ajustes ---------- */
   var CONNS = [
     ["Escalafy", "Llena Meta Ads con gasto, ventas, ROAS real y ganancia.", "ads"],
-    ["Tiendanube", "Trae pedidos y stock por talle a Pedidos, Logística y Tienda.", "tienda"],
+    ["Shopify", "Órdenes, productos y stock: trae pedidos y stock por talle a Pedidos, Logística y Tienda.", "tienda"],
     ["Meta / Instagram", "Trae vistas, guardados, compartidos y envíos de cada reel.", "contenido"],
     ["Empresa de logística", "Completa el seguimiento de cada envío. Empresa a elegir.", "logistica"],
     ["Mercado Pago", "Registra los cobros como ingresos en Finanzas.", "finanzas"],

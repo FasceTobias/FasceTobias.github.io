@@ -176,47 +176,76 @@
   };
 
   /* ---------- alerts ---------- */
+  /* Semantic states, the same everywhere: red = urgente, amber = atención, green = ok. */
+  HQ.dueLevel = function (iso, done) {
+    if (done) return "green";
+    if (!iso) return null;
+    var d = HQ.daysUntil(iso);
+    return d < 0 ? "red" : d <= 2 ? "amber" : "green";
+  };
+  HQ.dueText = function (iso) {
+    var d = HQ.daysUntil(iso);
+    return d < 0 ? "Vencida " + HQ.date(iso) : d === 0 ? "Vence hoy" : d === 1 ? "Vence mañana" : d === 2 ? "Vence en 48 h" : HQ.date(iso);
+  };
+  HQ.provStale = function (p) { return p.estado === "cotizando" && p.ultimo_contacto && -HQ.daysUntil(p.ultimo_contacto) >= 3; };
+  HQ.lateOrder = function (o) { return ((o.estado || "pagado") === "pagado" || o.estado === "armando") && o.fecha_pago && (o.sena_pagada || o.saldo_pagado) && HQ.hoursSince(o.fecha_pago) > 48; };
+  HQ.lowStock = function (v) { return HQ.has(v) && HQ.num(v) <= 2; };
+  HQ.adCpa = function (r) {
+    var g = HQ.num(r.gasto), ve = HQ.num(r.ventas), d = HQ.get("drop", r.drop);
+    var prof = d ? HQ.cost(d).ganancia : null;
+    var cpa = ve ? g / ve : g > 0 ? Infinity : null;
+    return { cpa: cpa, ganancia: prof, over: cpa != null && prof != null && cpa > prof };
+  };
   HQ.alerts = function () {
     var A = [];
-    function push(level, text, resp, go, sort) { A.push({ level: level, text: text, resp: resp || "Ambos", go: go, sort: sort || 0 }); }
+    var AREA = { tareas: "tareas", atencion: "atencion", logistica: "logistica", tienda: "tienda", fabrica: "fabrica", admin: "impuestos", ads: "ads", contenido: "contenido" };
+    function push(level, text, resp, go, sort) { A.push({ level: level, text: text, resp: resp || "Ambos", go: go, sort: sort || 0, area: AREA[go[0]] || go[0] }); }
     HQ.list("tarea").forEach(function (t) {
       if (t.estado === "listo" || !t.fecha) return;
       var d = HQ.daysUntil(t.fecha);
       if (d < 0) push("red", "Vencida el " + HQ.date(t.fecha) + ": " + t.titulo, t.responsable, ["tareas", t.id], d);
-      else if (d <= 2) push("warn", (d === 0 ? "Vence hoy: " : d === 1 ? "Vence mañana: " : "Vence en 48 h: ") + t.titulo, t.responsable, ["tareas", t.id], d);
+      else if (d <= 2) push("amber", (d === 0 ? "Vence hoy: " : d === 1 ? "Vence mañana: " : "Vence en 48 h: ") + t.titulo, t.responsable, ["tareas", t.id], d);
     });
     HQ.list("consulta").forEach(function (c) {
       if (c.estado !== "abierto" || !c.fecha) return;
       var h = HQ.hoursSince(c.fecha);
-      if (h > 24) push("warn", "Consulta sin responder hace " + Math.floor(h) + " h: " + (c.cliente || "cliente") + " (" + (c.canal || "") + ")", "Diego", ["atencion", c.id], 1);
+      if (h > 24) push("amber", "Consulta sin responder hace " + Math.floor(h) + " h: " + (c.cliente || "cliente") + " (" + (c.canal || "") + ")", "Diego", ["atencion", c.id], 1);
     });
     HQ.list("pedido").forEach(function (o) {
-      if ((o.estado || "pagado") !== "pagado" && o.estado !== "armando") return;
-      if (!o.fecha_pago || !(o.sena_pagada || o.saldo_pagado)) return;
-      var h = HQ.hoursSince(o.fecha_pago);
-      if (h > 48) push("red", "Pedido #" + (o.numero || "") + " pagado hace " + Math.floor(h / 24) + " días sin despachar", "Diego", ["logistica", o.id], -1);
+      if (HQ.lateOrder(o)) push("red", "Pedido #" + (o.numero || "") + " pagado hace " + Math.floor(HQ.hoursSince(o.fecha_pago) / 24) + " días sin despachar", "Diego", ["logistica", o.id], -1);
     });
     HQ.list("producto").forEach(function (p) {
       HQ.SIZES.forEach(function (s) {
         var v = (p.stock || {})[s];
-        if (HQ.has(v) && HQ.num(v) <= 0) push("warn", "Talle " + s + " en 0: " + p.nombre, "Tobías", ["tienda", p.id], 2);
+        if (HQ.lowStock(v)) push("amber", "Talle " + s + (HQ.num(v) <= 0 ? " en 0: " : " con " + HQ.int(v) + " en stock: ") + p.nombre, "Tobías", ["tienda", p.id], 2);
       });
     });
     HQ.list("proveedor").forEach(function (p) {
-      if (p.estado !== "cotizando" || !p.ultimo_contacto) return;
-      var d = -HQ.daysUntil(p.ultimo_contacto);
-      if (d > 3) push("warn", p.nombre + " sin respuesta hace " + d + " días (Cotizando)", p.responsable || "Tobías", ["fabrica", p.id], 2);
+      if (HQ.provStale(p)) push("amber", p.nombre + " sin respuesta hace " + (-HQ.daysUntil(p.ultimo_contacto)) + " días (Cotizando)", p.responsable || "Tobías", ["fabrica", p.id], 2);
+    });
+    /* Meta Ads: the latest day of each campaign, red when its CPA is above the drop's profit per unit. */
+    var lastAd = {};
+    HQ.list("meta_ads").forEach(function (r) { var k = r.campana || r.drop || "-"; if (!lastAd[k] || String(r.fecha) > String(lastAd[k].fecha)) lastAd[k] = r; });
+    Object.keys(lastAd).forEach(function (k) {
+      var r = lastAd[k], c = HQ.adCpa(r);
+      if (c.over) push("red", "CPA mayor a la ganancia en " + (r.campana || "la campaña") + ": " + (isFinite(c.cpa) ? HQ.money(c.cpa) : "sin ventas") + " vs " + HQ.money(c.ganancia) + " por unidad", "Tobías", ["ads"], -1);
+    });
+    HQ.list("contenido").forEach(function (c) {
+      if (!c.fecha || c.estado === "publicado") return;
+      var d = HQ.daysUntil(c.fecha);
+      if (d < 0) push("red", "Contenido sin publicar del " + HQ.date(c.fecha) + ": " + (c.idea || c.formato || ""), "Tobías", ["contenido"], d);
+      else if (d <= 2 && c.estado !== "editado") push("amber", "Contenido para el " + HQ.date(c.fecha) + " todavía en «" + (c.estado || "idea") + "»: " + (c.idea || c.formato || ""), "Tobías", ["contenido"], d);
     });
     HQ.list("impuesto").forEach(function (t) {
       if (t.pagado || !t.vencimiento) return;
       var d = HQ.daysUntil(t.vencimiento);
       if (d < 0) push("red", "Impuesto vencido el " + HQ.date(t.vencimiento) + ": " + t.concepto, "Diego", ["admin", t.id], d);
-      else if (d <= 7) push("warn", "Impuesto vence el " + HQ.date(t.vencimiento) + ": " + t.concepto + " " + HQ.money(t.monto), "Diego", ["admin", t.id], d);
+      else if (d <= 2) push("amber", "Impuesto vence el " + HQ.date(t.vencimiento) + ": " + t.concepto + " " + HQ.money(t.monto), "Diego", ["admin", t.id], d);
     });
     var tope = HQ.num(HQ.set("tope_monotributo"));
     if (tope > 0) {
       var f = HQ.invoiced12();
-      if (f / tope >= 0.8) push(f >= tope ? "red" : "warn", "Facturación de 12 meses al " + HQ.pct((f / tope) * 100) + " del tope del Monotributo", "Diego", ["admin"], 0);
+      if (f / tope >= 0.8) push(f / tope >= 0.9 ? "red" : "amber", "Facturación de 12 meses al " + HQ.pct((f / tope) * 100) + " del tope del Monotributo", "Diego", ["admin"], 0);
     }
     A.sort(function (a, b) { return (a.level === "red" ? 0 : 1) - (b.level === "red" ? 0 : 1) || a.sort - b.sort; });
     return A;
@@ -224,9 +253,11 @@
 
   /* ---------- backend ---------- */
   HQ.toast = function (msg) {
+    [].forEach.call(document.querySelectorAll(".x-toast"), function (o) { o.remove(); });
     var t = el("div", { class: "x-toast", role: "status", text: msg });
     document.body.appendChild(t);
-    setTimeout(function () { t.remove(); }, 2600);
+    setTimeout(function () { t.classList.add("is-out"); }, 2400);
+    setTimeout(function () { t.remove(); }, 2650);
   };
   function errText(e) {
     var c = e && e.code;
@@ -360,6 +391,9 @@
 
   /* ---------- small UI parts ---------- */
   HQ.tag = function (text, mod) { return el("span", { class: "x-tag" + (mod ? " x-tag--" + mod : ""), text: text }); };
+  /* Status chip with a glowing dot in the semantic color: level is "red", "amber" or "green". */
+  HQ.chip = function (text, level, title) { return el("span", { class: "x-st x-st--" + (level || "green"), title: title || null, text: text }); };
+  HQ.dueChip = function (iso, done) { if (!iso) return null; return HQ.chip(done ? HQ.date(iso) : HQ.dueText(iso), HQ.dueLevel(iso, done)); };
   /* A button with its icon: "+ Algo" gets the add icon; a few verbs and arrows get theirs; or pass the icon's name. */
   var VERB_ICONS = [[/^duplicar/i, "duplicate"], [/^(borrar|quitar)/i, "delete"], [/^editar/i, "edit"], [/^guardar/i, "check"], [/^exportar/i, "exportar"], [/^importar/i, "importar"]];
   HQ.btn = function (text, fn, mod, icon) {
@@ -377,9 +411,11 @@
     p.appendChild(el("div", { class: "x-phead" }, el("h2", { class: "x-h2", text: title }), el("span", { class: "x-sp" }), right || null));
     return p;
   };
-  /* Empty state: the koi and wave motif, or a section's own icon. */
-  HQ.empty = function (text, motif) {
-    var art = window.HQIcons ? (typeof motif === "string" ? HQ.icon(motif, "x-empty__ic") : window.HQIcons.koi()) : null;
+  /* Empty state: the white deimos tiger. It is cloned from the <img id="x-tiger"> in the markup, so its
+     file is named statically and folds into the page (an img.src set from script would not). */
+  HQ.empty = function (text) {
+    var src = document.getElementById("x-tiger"), art = null;
+    if (src) { art = src.cloneNode(false); art.removeAttribute("id"); art.removeAttribute("hidden"); art.className = "x-empty__tiger"; art.setAttribute("alt", ""); }
     return el("div", { class: "x-empty" }, art, el("p", { text: text }));
   };
   HQ.bar = function (ratio, red) {
@@ -395,7 +431,8 @@
     t.appendChild(el("thead", null, tr));
     var tb = el("tbody");
     rows.forEach(function (r) {
-      var row = el("tr", { class: alertFn && alertFn(r) ? "is-alert" : null, tabindex: onRow ? "0" : null });
+      var al = alertFn ? alertFn(r) : null;
+      var row = el("tr", { class: al ? "is-alert" + (al === "amber" ? " is-amber" : "") : null, tabindex: onRow ? "0" : null });
       cols.forEach(function (c) {
         var v = c.f(r);
         row.appendChild(el("td", { class: c.r ? "r x-num" : null }, v == null ? "" : v));
@@ -419,8 +456,9 @@
         var card = o.card(it);
         card.setAttribute("draggable", "true");
         card.setAttribute("tabindex", "0");
-        card.addEventListener("dragstart", function (e) { e.dataTransfer.setData("text/plain", it.id); e.dataTransfer.effectAllowed = "move"; card.classList.add("is-dragging"); });
-        card.addEventListener("dragend", function () { card.classList.remove("is-dragging"); });
+        /* Tilt first so the drag image is captured tilted, then fade the card left behind. */
+        card.addEventListener("dragstart", function (e) { e.dataTransfer.setData("text/plain", it.id); e.dataTransfer.effectAllowed = "move"; card.classList.add("is-lifted"); setTimeout(function () { card.classList.add("is-dragging"); }, 0); });
+        card.addEventListener("dragend", function () { card.classList.remove("is-dragging", "is-lifted"); });
         card.addEventListener("click", function (e) { if (e.target.closest("button, a, input")) return; o.onOpen(it); });
         card.addEventListener("keydown", function (e) { if (e.key === "Enter" && e.target === card) o.onOpen(it); });
         body.appendChild(card);

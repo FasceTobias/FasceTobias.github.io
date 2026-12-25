@@ -34,11 +34,11 @@
 ["tarea","tar-reel1",{"titulo":"Subir reel 1 orgánico (teaser)","estado":"pendiente","fecha":"","prioridad":"media","tipo":"contenido","responsable":"Tobías","drop":"drop-01","proveedor":"","notas":"","source":"manual"},"2026-12-25T00:02:06"],
 ["tarea","tar-frascos",{"titulo":"Definir porcentajes de los frascos","estado":"pendiente","fecha":"","prioridad":"alta","tipo":"tarea","responsable":"Diego","drop":"","proveedor":"","notas":"Se cargan en Ajustes.","source":"manual"},"2026-12-25T00:02:07"],
 ["tarea","tar-logistica",{"titulo":"Elegir empresa de logística","estado":"pendiente","fecha":"","prioridad":"media","tipo":"tarea","responsable":"Diego","drop":"","proveedor":"","notas":"","source":"manual"},"2026-12-25T00:02:08"],
-["tarea","tar-escalafy",{"titulo":"Crear cuenta de Escalafy cuando esté Tiendanube","estado":"pendiente","fecha":"","prioridad":"media","tipo":"tarea","responsable":"Tobías","drop":"","proveedor":"","notas":"","source":"manual"},"2026-12-25T00:02:09"],
+["tarea","tar-escalafy",{"titulo":"Crear cuenta de Escalafy cuando esté Shopify","estado":"pendiente","fecha":"","prioridad":"media","tipo":"tarea","responsable":"Tobías","drop":"","proveedor":"","notas":"","source":"manual"},"2026-12-25T00:02:09"],
 ["objetivo","obj-preventas",{"nombre":"Preventas Drop 01","meta":20,"actual":0,"auto":"preventas","formato":"numero","responsable":"Ambos","source":"manual"},"2026-12-25T00:03:01"],
 ["objetivo","obj-presupuesto",{"nombre":"Presupuesto Drop 01","meta":1500000,"actual":0,"auto":"","formato":"dinero","responsable":"Ambos","source":"manual"},"2026-12-25T00:03:02"],
 ["tienda_check","tc-landing",{"nombre":"Landing de espera","hecho":false,"responsable":"Tobías","source":"manual"},"2026-12-25T00:04:01"],
-["tienda_check","tc-tiendanube",{"nombre":"Tiendanube","hecho":false,"responsable":"Tobías","source":"manual"},"2026-12-25T00:04:02"],
+["tienda_check","tc-shopify",{"nombre":"Shopify","hecho":false,"responsable":"Tobías","source":"manual"},"2026-12-25T00:04:02"],
 ["tienda_check","tc-carga",{"nombre":"Carga de productos","hecho":false,"responsable":"Tobías","source":"manual"},"2026-12-25T00:04:03"],
 ["tienda_check","tc-pixel",{"nombre":"Píxel","hecho":false,"responsable":"Tobías","source":"manual"},"2026-12-25T00:04:04"],
 ["tienda_check","tc-pagos",{"nombre":"Medios de pago","hecho":false,"responsable":"Tobías","source":"manual"},"2026-12-25T00:04:05"]];
@@ -57,7 +57,11 @@
     if (memory) return memory;
     var raw = null;
     try { raw = localStorage.getItem(KEY); } catch (e) { raw = null; }
-    if (raw) { try { var s = JSON.parse(raw); if (s && Array.isArray(s.rows)) { memory = s; memory.settings = memory.settings || {}; return memory; } } catch (e) { /* broken copy: start over from the seed */ } }
+    if (raw) {
+      /* The store moved from Tiendanube to Shopify: rename it in copies saved before the switch. */
+      if (/Tiendanube/.test(raw)) { raw = raw.replace(/Tiendanube/g, "Shopify").replace(/tc-tiendanube/g, "tc-shopify"); try { localStorage.setItem(KEY, raw); } catch (e) { /* keep going in memory */ } }
+      try { var s = JSON.parse(raw); if (s && Array.isArray(s.rows)) { memory = s; memory.settings = memory.settings || {}; return memory; } } catch (e) { /* broken copy: start over from the seed */ }
+    }
     memory = seedStore();
     write(memory);
     return memory;
